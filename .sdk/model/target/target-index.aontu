@@ -10,3 +10,6 @@
 @"./py.aontu"
 @"./rb.aontu"
 @"./ts.aontu"
+@"./csharp.aontu"
+@"./java.aontu"
+@"./swift.aontu"

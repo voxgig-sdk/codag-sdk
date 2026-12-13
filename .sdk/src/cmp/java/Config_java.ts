@@ -1,0 +1,184 @@
+
+import {
+  Content,
+  File,
+  cmp,
+  configDefinition,
+  each,
+  targetFeatures,
+  templateSafe,
+} from '@voxgig/sdkgen'
+
+
+import {
+} from '@voxgig/sdkgen'
+
+
+import {
+  Model,
+} from '@voxgig/apidef'
+
+
+import {
+  cleanModel,
+  javaPackage,
+  jsonAppendLines,
+} from './utility_java'
+
+
+// Generates core/Config.java: the static SDK configuration (makeConfig) and
+// the by-name feature factory (makeFeature). The config is emitted as JSON
+// chunks parsed at runtime by utility/Json.java, which keeps every string
+// constant below the JVM 64KB limit however large the model grows.
+const Config = cmp(async function Config(props: any) {
+  const ctx$ = props.ctx$
+  const target = props.target
+
+  const model: Model = ctx$.model
+  const javapackage = javaPackage(model)
+
+  const feature = targetFeatures(model, target)
+
+  const { def: configDef } = configDefinition(model, target.name)
+
+  const pluginImports = new Set<string>()
+  const featurePlugins: Record<string, string[]> = {}
+
+  each(feature, (f: any) => {
+    const syms: string[] = []
+    each(f.plugin, (plugin: any) => {
+      if (false === plugin.active || null == plugin.active) return
+      for (const [sym, one] of Object.entries(plugin.def?.java || {})) {
+        const dir = String(one).replace(/\/[^/]+$/, '').replace(/\//g, '.')
+        pluginImports.add(javapackage + '.' + dir + '.' + sym.split('.')[0])
+        syms.push(sym)
+      }
+    })
+
+    if (0 < syms.length) {
+      featurePlugins[f.name] = Array.from(new Set(syms)).sort()
+    }
+  })
+
+  const pluginImportBlock = Array.from(pluginImports).sort()
+    .map((p: string) => `import ${p};\n`).join('')
+
+  const featurePluginsBlock =
+    `  /**
+   * The plugin definitions the model selected for one feature's chain, as
+   * List&lt;Object&gt; so core never names a vendored type. Empty for a
+   * feature whose model declares no active plugin group.
+   */
+  public static List<Object> featurePlugins(String name) {
+    switch (name) {
+` +
+    Object.keys(featurePlugins).sort().map((fname: string) =>
+      `      case "${fname}":
+        return List.of(${featurePlugins[fname].join(', ')});
+`).join('') +
+    `      default:
+        return List.of();
+    }
+  }
+
+`
+
+  // The config shape mirrors Config_go's. The feature block comes from
+  // configDefinition's def, so it carries each feature's `transport` role
+  // beside its options and cannot drift from the shared emitter.
+  const featureConfig: Record<string, any> = {}
+  each(feature, (f: any) => {
+    featureConfig[f.name] = cleanModel(configDef.feature[f.name] || {})
+  })
+
+  const entityConfig = configDef.entity
+
+  // The servers a caller names, the options a client is refused without, the
+  // options that set its credential, and the security schemes it can choose
+  // between.
+  const config = {
+    main: configDef.main,
+    feature: featureConfig,
+    options: configDef.options,
+    entity: entityConfig,
+    ...(null == configDef.servers ? {} : { servers: configDef.servers }),
+    ...(null == configDef.credential ? {} : { credential: configDef.credential }),
+    ...(null == configDef.needs ? {} : { needs: configDef.needs }),
+    ...(null == configDef.schemes ? {} : { schemes: configDef.schemes }),
+  }
+
+  File({ name: 'Config.' + target.ext }, () => {
+
+    Content(`package ${javapackage}.core;
+
+import java.util.List;
+import java.util.Map;
+
+import ${javapackage}.utility.Json;
+${pluginImportBlock}
+/** Static SDK configuration and by-name feature construction. */
+@SuppressWarnings({"unchecked"})
+public final class Config {
+
+  private Config() {}
+
+  public static Map<String, Object> makeConfig() {
+    return (Map<String, Object>) Json.parse(configJson());
+  }
+
+  // SHARED CONFIG (sdkgen rung L2).
+  //
+  // The SDK reads the config on every request and never writes to it, so one
+  // instance is shared by every client rather than rebuilt per client - the
+  // difference between parsing the embedded JSON once and once per client.
+  //
+  // Initialization-on-demand holder: the JLS guarantees the class initializer
+  // runs once, lazily, and safely under concurrency, with no locking on the
+  // read path.
+  private static final class SharedHolder {
+    static final Map<String, Object> VALUE = makeConfig();
+  }
+
+  // The process-wide config, built once on first use.
+  //
+  // The returned map is SHARED: treat it as read-only. Callers that need to
+  // mutate should use makeConfig, which always parses a fresh copy.
+  public static Map<String, Object> sharedConfig() {
+    return SharedHolder.VALUE;
+  }
+
+  public static Feature makeFeature(String name) {
+    switch (name) {
+`)
+
+    each(feature, (f: any) => {
+      const fname = f.name.charAt(0).toUpperCase() + f.name.slice(1)
+      if (f.name !== 'base') {
+        Content(`      case "${f.name}":
+        return new ${javapackage}.feature.${fname}Feature();
+`)
+      }
+    })
+
+    Content(`      default:
+        return new ${javapackage}.feature.BaseFeature();
+    }
+  }
+
+${featurePluginsBlock}  private static String configJson() {
+    StringBuilder b = new StringBuilder();
+`)
+
+    Content(templateSafe('java', jsonAppendLines(config, 'b')))
+
+    Content(`    return b.toString();
+  }
+}
+`)
+  })
+})
+
+
+export {
+  Config
+}

@@ -1,0 +1,1230 @@
+// The canary sweep: every credential slot holds a distinctive value, every
+// diagnostic feature this SDK ships is switched on with a capturing sink, a
+// real operation runs through every outcome, and every string that leaves
+// the SDK is searched for the canaries and their encoded forms; a second
+// sweep does the same for a body of bytes. With clean off the canary MUST show.
+
+import Foundation
+import XCTest
+
+@testable import CodagSdk
+
+// Generated: the credential's wire placement is fixed when the SDK is built.
+private let authSuppressed = false
+private let authWhere = "header"
+private let authName = "authorization"
+
+private let canaryApikey = "CANARY-APIKEY-k9x2m7q4p1"
+private let canarySecret = "CANARY-SECRET-w3e8r5t2y6"
+private let canaryHeader = "CANARY-HEADER-z1x4c7v0b3"
+private let canaryValue = "CANARY-VALUE-n5m8b2v9c4"
+private let canaryConfig = "CANARY-CONFIG-h6j3k8l2m5"
+
+private let mask = "[redacted]"
+
+// encodeURIComponent's unreserved set.
+private let unreserved = CharacterSet(
+  charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+
+private func base64(_ s: String) -> String { Data(s.utf8).base64EncodedString() }
+
+private func percent(_ s: String) -> String {
+  s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? s
+}
+
+// Every form a canary can travel in.
+private let forms: [String] = {
+  var out: [String] = []
+  for v in [canaryApikey, canarySecret, canaryHeader, canaryValue, canaryConfig] {
+    out.append(v)
+    out.append(base64(v))
+    out.append(percent(v))
+  }
+  out.append(base64(canaryApikey + ":" + canarySecret))
+  return out
+}()
+
+private func leaks(_ text: String) -> [String] {
+  forms.filter { text.contains($0) }
+}
+
+// The marker a body of bytes carries.
+private let canaryContent = "CANARY-CONTENT-b7n3v9x1c5"
+private let canaryContentBytes: [UInt8] = Array(canaryContent.utf8)
+
+// The marker a response of bytes carries, as a transport that read the body
+// into text hands it on.
+private let canaryResponse = "CANARY-RESPONSE-k2m8q4w6z0"
+
+// The forms bytes travel in once copied: text, a list of byte values
+// however it is separated, hex, base64.
+private func contentLeaks(_ text: String, _ marker: String = canaryContent) -> [String] {
+  let bytes: [UInt8] = Array(marker.utf8)
+  let flat = text.filter { !$0.isWhitespace }
+  let runs = text.components(separatedBy: CharacterSet.decimalDigits.inverted).filter { !$0.isEmpty }
+  let numbers = "," + runs.joined(separator: ",") + ","
+  let values = bytes.map { String($0) }.joined(separator: ",")
+  let hex = bytes.map { String(format: "%02x", $0) }.joined()
+  var found: [String] = []
+  if text.contains(marker) { found.append("text") }
+  if numbers.contains("," + values + ",") { found.append("byte values") }
+  if flat.lowercased().contains(hex) { found.append("hex") }
+  if flat.contains(Data(bytes).base64EncodedString()) { found.append("base64") }
+  return found
+}
+
+// Header maps keep the caller's spelling; the assertion should not care.
+private func header(_ map: Value, _ name: String) -> Value {
+  guard let m = map.asMap else { return .noval }
+  for (k, v) in m.entries where k.caseInsensitiveCompare(name) == .orderedSame {
+    return v
+  }
+  return .noval
+}
+
+private func response(_ status: Int, _ data: Value, _ headers: [(String, String)] = []) -> Value {
+  let h = VMap()
+  h.entries["content-type"] = .string("application/json")
+  for (k, v) in headers { h.entries[k.lowercased()] = .string(v) }
+  let m = VMap()
+  m.entries["status"] = .int(Int64(status))
+  m.entries["statusText"] = .string(status < 400 ? "OK" : "ERR")
+  m.entries["json"] = .nat({ () -> Value in data } as NativeCall0)
+  m.entries["body"] = .string(jsonify(data, indent: 0))
+  m.entries["headers"] = .map(h)
+  return .map(m)
+}
+
+// A response of bytes under the type it declares, as the default transport
+// hands it on: decoded into text, and marked as not JSON.
+private func bytesResponse(_ status: Int, _ type: String) -> Value {
+  let m = VMap()
+  m.entries["status"] = .int(Int64(status))
+  m.entries["statusText"] = .string(status < 400 ? "OK" : "ERR")
+  m.entries["json"] = .nat({ () -> Value in .noval } as NativeCall0)
+  m.entries["body"] = .string(canaryResponse)
+  m.entries["unreadable"] = .bool(true)
+  m.entries["headers"] = .map(vm(("content-type", .string(type))))
+  return .map(m)
+}
+
+// The typed pipeline products read through their stored properties, so the
+// raw spec and response are visible when clean is off - the sensitivity
+// checks depend on it.
+private func render(_ any: Any?, _ depth: Int = 0) -> String {
+  guard let any = any, depth < 8 else { return "null" }
+  if let v = any as? Value {
+    if let n = v.asNative { return render(n, depth + 1) }
+    return jsonify(v, indent: 0)
+  }
+  if let m = any as? VMap { return jsonify(.map(m), indent: 0) }
+  if let s = any as? String { return s }
+  if let sp = any as? Spec {
+    let m = VMap()
+    m.entries["method"] = .string(sp.method)
+    m.entries["url"] = .string(sp.url)
+    m.entries["path"] = .string(sp.path)
+    m.entries["headers"] = .map(sp.headers)
+    m.entries["query"] = .map(sp.query)
+    m.entries["params"] = .map(sp.params)
+    m.entries["body"] = sp.body
+    return jsonify(.map(m), indent: 0)
+  }
+  if let rs = any as? Response {
+    let m = VMap()
+    m.entries["status"] = .int(Int64(rs.status))
+    m.entries["headers"] = rs.headers
+    m.entries["body"] = rs.body
+    return jsonify(.map(m), indent: 0)
+  }
+  if let ent = any as? Entity { return jsonify(ent.data(), indent: 0) }
+  if let ctx = any as? Context {
+    let rec = ctx.record()
+    return "{" + rec.entries.keys.sorted().map { k in
+      "\"" + k + "\":" + render(rec.entries[k], depth + 1)
+    }.joined(separator: ",") + "}"
+  }
+  if let e = any as? CodagError { return jsonify(.map(e.record()), indent: 0) }
+  var out = ""
+  dump(any, to: &out, maxDepth: 8)
+  return out
+}
+
+final class CodagCleanTest: XCTestCase {
+
+  struct Sink {
+    let name: String
+    let text: String
+  }
+
+  // A reference the capturing closures share.
+  final class SinkBox {
+    var sinks: [Sink] = []
+  }
+
+  struct Candidate {
+    let name: String
+    let accessor: (CodagSDK) -> CodagEntityBase
+    let ops: [String]
+    let params: [String: [String]]
+  }
+
+  struct Target {
+    let candidate: Candidate
+    let op: String
+    let params: [String]
+  }
+
+  struct BinaryTarget {
+    let target: Target
+    let action: Value
+    let media: String?
+  }
+
+  // What the transport was handed, by run.
+  final class SentBox {
+    var bodies: [String: Value] = [:]
+  }
+
+  // Every value this SDK accepts as a raw body.
+  static let carriers: [(String, () -> Value)] = [
+    ("Data", { Value.nat(Data(canaryContentBytes)) }),
+    ("bytes", { Value.nat(canaryContentBytes) }),
+    ("string", { Value.string(canaryContent) }),
+  ]
+
+  static let variants: [(String, () -> VMap)] = [
+    ("throw", { VMap() }),
+    ("explain", { vm(("explain", .map(VMap()))) }),
+    ("nothrow", { vm(("throw", .bool(false)), ("explain", .map(VMap()))) }),
+  ]
+
+  struct TransportError: Error, CustomStringConvertible {
+    let message: String
+    var description: String { message }
+  }
+
+  struct Scenario {
+    let name: String
+    let respond: (String, VMap) throws -> Value
+  }
+
+  // Every default print a value has, plus the SDK's own record of it.
+  static func formsOf(_ name: String, _ val: Any?) -> [Sink] {
+    var out: [Sink] = []
+    func push(_ kind: String, _ fn: () -> String) {
+      out.append(Sink(name: name + ":" + kind, text: fn()))
+    }
+    guard let val = val else { return out }
+    push("describing") { String(describing: val) }
+    push("reflecting") { String(reflecting: val) }
+    push("dump") {
+      var s = ""
+      dump(val, to: &s, maxDepth: 8)
+      return s
+    }
+    push("render") { render(val) }
+    if let v = val as? Value { push("json") { jsonify(v, indent: 0) } }
+    if let m = val as? VMap { push("json") { jsonify(.map(m), indent: 0) } }
+    if let e = val as? CodagError {
+      push("message") { e.message }
+      push("record") { jsonify(.map(e.record()), indent: 0) }
+    }
+    if let e = val as? Error { push("message") { errMessage(e) } }
+    if let c = val as? Context { push("record") { jsonify(.map(c.record()), indent: 0) } }
+    return out
+  }
+
+  // Captures the serialised context from inside the pipeline: what a hook
+  // author would hand to a logger.
+  final class CaptureFeature: BaseFeature {
+    let box: SinkBox
+    init(_ box: SinkBox) {
+      self.box = box
+      super.init()
+      name = "capture"
+      version = "0.0.1"
+      active = true
+    }
+    override func preRequest(_ ctx: Context) { box.sinks += CodagCleanTest.formsOf("ctx@PreRequest", ctx) }
+    override func preResponse(_ ctx: Context) { box.sinks += CodagCleanTest.formsOf("ctx@PreResponse", ctx) }
+
+    // The SDK's own error as a hook reads it, which an observability feature
+    // logs.
+    override func preUnexpected(_ ctx: Context) {
+      box.sinks += CodagCleanTest.formsOf("ctx@PreUnexpected", ctx)
+      if let err = ctx.ctrl.err as? CodagError {
+        box.sinks += CodagCleanTest.formsOf("ctrl.err@PreUnexpected", err)
+      }
+    }
+  }
+
+  // A feature that fails the operation from inside the pipeline, quoting the
+  // request it saw. A swift hook cannot throw, so it fails the response the
+  // way a hook can, and the error never came from makeError.
+  final class FailFeature: BaseFeature {
+    override init() {
+      super.init()
+      name = "throwhook"
+      version = "0.0.1"
+      active = true
+    }
+    override func preResponse(_ ctx: Context) {
+      ctx.response?.err = TransportError(message: "hook saw " + render(ctx.spec))
+    }
+  }
+
+  // A stream that succeeds, yielding the result's items.
+  final class StreamOkFeature: BaseFeature {
+    override init() {
+      super.init()
+      name = "streamok"
+      version = "0.0.1"
+      active = true
+    }
+    override func preDone(_ ctx: Context) {
+      guard let result = ctx.result else { return }
+      let items: [Value] = result.resdata.asList?.items ?? (isNil(result.resdata) ? [] : [result.resdata])
+      result.stream = { items }
+    }
+  }
+
+  static let scenarios: [Scenario] = [
+    Scenario(name: "ok", respond: { _, _ in
+      response(200, .map(vm(("id", .string("i1")), ("name", .string("n1")))),
+        [("x-session-token", "RESP-TOKEN-a1b2c3d4e5")])
+    }),
+    Scenario(name: "notfound", respond: { _, _ in
+      response(404, .map(vm(("error", .string("no such record")))))
+    }),
+    Scenario(name: "server", respond: { _, _ in
+      response(500, .map(vm(("error", .string("boom")))))
+    }),
+    Scenario(name: "transport", respond: { url, _ in
+      throw TransportError(message: "socket hang up (URL was: \"" + url + "\")")
+    }),
+    // The SDK's own error, its code quoting a registered value.
+    Scenario(name: "coded", respond: { _, _ in
+      throw CodagError("denied_" + canaryApikey, "coded failure", nil)
+    }),
+    Scenario(name: "notjson", respond: { _, _ in
+      let m = VMap()
+      m.entries["status"] = .int(200)
+      m.entries["statusText"] = .string("OK")
+      m.entries["json"] = .nat({ () -> Value in .noval } as NativeCall0)
+      m.entries["body"] = .string("<html>")
+      m.entries["headers"] = .map(VMap())
+      return .map(m)
+    }),
+  ]
+
+  // True when this SDK was generated with the named feature.
+  static func hasFeature(_ name: String) -> Bool {
+    gp(SdkConfig.makeConfig(), "feature").asMap?.entries[name] != nil
+  }
+
+  // Offline, as every generated suite is: the test OPTION resolves a required
+  // server variable to test-<name>, and installs no transport. A construction
+  // that fails traps, which no harness can catch, so the option is the guard.
+  static func offline(_ opts: VMap) -> VMap {
+    let out = VMap()
+    for (k, v) in opts.entries { out.entries[k] = v }
+    out.entries["test"] = .map(vm(("active", .bool(true))))
+    return out
+  }
+
+  // A signing scheme places no credential in the request: its signature is
+  // written on the transport's own copy, which no diagnostic reads.
+  static func signs() -> Bool {
+    let sdk = CodagSDK(offline(vm(("apikey", .string(canaryApikey)),
+                                     ("secret", .string(canarySecret)))))
+    let name = gpath(sdk.optionsMap(), "auth", "scheme")
+    return (gp(SdkConfig.sharedConfig(), "schemes").asList?.items ?? []).contains {
+      name == gp($0, "name") && "hmac" == gp($0, "kind").asString
+    }
+  }
+
+  // Every diagnostic feature this SDK ships, each with a capturing sink.
+  static func diagnostics(_ box: SinkBox) -> VMap {
+    func capture(_ name: String) -> (VMap) -> Void {
+      return { rec in box.sinks += formsOf(name, rec) }
+    }
+
+    let feature = VMap()
+    if hasFeature("log") {
+      let logger: (String, String, VMap) -> Void = { level, _, attrs in
+        box.sinks += formsOf("log." + level, attrs)
+      }
+      feature.entries["log"] = .map(vm(("active", .bool(true)), ("logger", .nat(logger))))
+    }
+    if hasFeature("debug") {
+      feature.entries["debug"] = .map(vm(("active", .bool(true)), ("trace", .bool(true)), ("onEntry", .nat(capture("debug")))))
+    }
+    if hasFeature("audit") {
+      feature.entries["audit"] = .map(vm(("active", .bool(true)), ("sink", .nat(capture("audit")))))
+    }
+    if hasFeature("telemetry") {
+      feature.entries["telemetry"] = .map(vm(("active", .bool(true)), ("exporter", .nat(capture("telemetry")))))
+    }
+    if hasFeature("metrics") {
+      feature.entries["metrics"] = .map(vm(("active", .bool(true))))
+    }
+    if hasFeature("clienttrack") {
+      feature.entries["clienttrack"] = .map(vm(("active", .bool(true))))
+    }
+    return feature
+  }
+
+  static func makeSdk(
+    _ scenario: Scenario, _ box: SinkBox, _ cleanopts: VMap? = nil, _ extra: [BaseFeature] = [],
+    auth: VMap? = nil
+  ) -> CodagSDK {
+    let feature = diagnostics(box)
+
+    let clean = VMap()
+    clean.entries["values"] = .string(canaryValue)
+    if let extra = cleanopts {
+      for (k, v) in extra.entries { clean.entries[k] = v }
+    }
+
+    let fetch: FetcherFunc = { _, url, fetchdef in try scenario.respond(url, fetchdef) }
+
+    let opts = VMap()
+    opts.entries["apikey"] = .string(canaryApikey)
+    opts.entries["secret"] = .string(canarySecret)
+    opts.entries["headers"] = .map(vm(("X-Custom-Token", .string(canaryHeader))))
+    opts.entries["clean"] = .map(clean)
+    opts.entries["feature"] = .map(feature)
+    var extend: [Value] = [.nat(CaptureFeature(box))]
+    for f in extra { extend.append(.nat(f)) }
+    opts.entries["extend"] = .list(VList(extend))
+    opts.entries["utility"] = .map(vm(("fetcher", .nat(fetch))))
+    if let a = auth { opts.entries["auth"] = .map(a) }
+    return CodagSDK(CodagCleanTest.offline(opts))
+  }
+
+  // Emitted from the model: every active entity with the operations it
+  // declares, list and load first.
+  static let candidates: [Candidate] = [
+    Candidate(name: "action_envelope", accessor: { $0.ActionEnvelope(nil) }, ops: ["create"], params: ["create": []]),
+    Candidate(name: "breakdown", accessor: { $0.Breakdown(nil) }, ops: ["load"], params: ["load": []]),
+    Candidate(name: "health", accessor: { $0.Health(nil) }, ops: ["load"], params: ["load": []]),
+    Candidate(name: "metrics_batch", accessor: { $0.MetricsBatch(nil) }, ops: ["create"], params: ["create": []]),
+    Candidate(name: "model_price", accessor: { $0.ModelPrice(nil) }, ops: ["list"], params: ["list": []]),
+    Candidate(name: "reliability", accessor: { $0.Reliability(nil) }, ops: ["load"], params: ["load": []]),
+    Candidate(name: "report", accessor: { $0.Report(nil) }, ops: ["load"], params: ["load": []]),
+    Candidate(name: "status", accessor: { $0.Status(nil) }, ops: ["load"], params: ["load": []]),
+    Candidate(name: "timeseries", accessor: { $0.Timeseries(nil) }, ops: ["load"], params: ["load": []]),
+    Candidate(name: "usage_summary", accessor: { $0.UsageSummary(nil) }, ops: ["load"], params: ["load": []]),
+    Candidate(name: "workspace_policy", accessor: { $0.WorkspacePolicy(nil) }, ops: ["load", "update"], params: ["load": [], "update": []]),
+  ]
+
+  static func invoke(
+    _ ent: CodagEntityBase, _ op: String, _ params: [String], _ ctrl: VMap?,
+    _ extra: VMap? = nil
+  ) throws -> Value {
+    let args = VMap()
+    for p in params { args.entries[p] = .string("p1") }
+    if let extra = extra {
+      for (k, v) in extra.entries { args.entries[k] = v }
+    }
+    switch op {
+    case "list": return try ent.list(args, ctrl)
+    case "load": return try ent.load(args, ctrl)
+    case "create": return try ent.create(args, ctrl)
+    case "update": return try ent.update(args, ctrl)
+    case "patch": return try ent.patch(args, ctrl)
+    case "remove": return try ent.remove(args, ctrl)
+    default: throw TransportError(message: "unknown operation: " + op)
+    }
+  }
+
+  // The first operation that completes against a plain 200: with no
+  // arguments, else with every path parameter its points declare filled in.
+  static func usableOp() -> Target? {
+    let fetch: FetcherFunc = { _, _, _ in response(200, .map(vm(("id", .string("i1"))))) }
+    let opts = VMap()
+    opts.entries["apikey"] = .string(canaryApikey)
+    opts.entries["utility"] = .map(vm(("fetcher", .nat(fetch))))
+    let plain = CodagSDK(CodagCleanTest.offline(opts))
+    for candidate in candidates {
+      for op in candidate.ops {
+        let filled: [String] = candidate.params[op] ?? []
+        for params in [[], filled] {
+          if (try? invoke(candidate.accessor(plain), op, params, nil)) != nil {
+            return Target(candidate: candidate, op: op, params: params)
+          }
+        }
+      }
+    }
+    return nil
+  }
+
+  // The first operation with a point that sends a raw body the model marks
+  // binary, with every path parameter of that point filled in.
+  static func binaryOp() -> BinaryTarget? {
+    let config = SdkConfig.makeConfig()
+    for candidate in candidates {
+      for op in candidate.ops.sorted() {
+        let points = gpath(config, "entity", candidate.name, "op", op, "points").asList?.items ?? []
+        for point in points {
+          let body = gp(point, "body")
+          guard gp(body, "kind").asString == "raw", gp(body, "binary").asBool == true else {
+            continue
+          }
+          var params: [String] = []
+          for arg in gpath(point, "args", "params").asList?.items ?? [] {
+            if let name = gp(arg, "name").asString { params.append(name) }
+          }
+          return BinaryTarget(
+            target: Target(candidate: candidate, op: op, params: params),
+            action: gp(gp(point, "select"), "$action"),
+            media: gp(body, "media").asString)
+        }
+      }
+    }
+    return nil
+  }
+
+  // The request data beside the path parameters: the action and the body.
+  static func uploadData(_ upload: BinaryTarget, _ body: Value) -> VMap {
+    let data = VMap()
+    if !isNil(upload.action) { data.entries["$action"] = upload.action }
+    data.entries["$body"] = body
+    return data
+  }
+
+  static func textOf(_ body: Value) -> String {
+    if let text = body.asString { return text }
+    if let data = body.asNative as? Data { return String(decoding: data, as: UTF8.self) }
+    if let bytes = body.asNative as? [UInt8] { return String(decoding: bytes, as: UTF8.self) }
+    return ""
+  }
+
+  // What stands where a body was: the kind, and the size and type when known.
+  static func described(_ size: Int, _ media: String?) -> Value {
+    let desc = VMap()
+    desc.entries["binary$"] = .string("bytes")
+    desc.entries["size"] = .int(Int64(size))
+    if let media = media { desc.entries["type"] = .string(media) }
+    return .map(desc)
+  }
+
+  static func drive(
+    _ sdk: CodagSDK, _ target: Target, _ ctrl: VMap, _ box: SinkBox, _ extra: VMap? = nil
+  ) -> Error? {
+    // A caller may keep the record it passed rather than read ctrl["explain"].
+    let held = ctrl.entries["explain"]?.asMap
+    let entity = target.candidate.accessor(sdk)
+    var out: Value = .noval
+    var err: Error? = nil
+    do {
+      out = try invoke(entity, target.op, target.params, ctrl, extra)
+    } catch {
+      err = error
+    }
+    if let e = err { box.sinks += formsOf("error", e) }
+    if !isNil(out) { box.sinks += formsOf("result", out) }
+    // Raw, as a caller copying the match into another query reads it.
+    box.sinks += formsOf("match", entity.matchv(nil))
+    if let explain = ctrl.entries["explain"]?.asMap { box.sinks += formsOf("explain", explain) }
+    if let h = held, h !== ctrl.entries["explain"]?.asMap { box.sinks += formsOf("explain:held", h) }
+    return err
+  }
+
+  // A capability URL: another origin's presigned address, with a marker in
+  // its path and in a query value.
+  static let capHost = "files.example.net"
+  static let capPath = "CANARY-CAPPATH-r6t1y8u3i5"
+  static let capSig = "CANARY-CAPSIG-o2p7a4s9d3"
+  static let capability = "https://" + capHost + "/" + capPath + "/object.bin?sig=" + capSig + "&x=1"
+
+  static func capabilityLeaks(_ text: String) -> [String] {
+    var found: [String] = []
+    for v in [capPath, capSig] {
+      for f in [v, base64(v), percent(v)] where text.contains(f) {
+        found.append(f)
+      }
+    }
+    return found
+  }
+
+  // A slot's read or write, as the config declares its point.
+  struct CapSlot {
+    let entity: String
+    let slot: String
+    let way: String
+    let match: VMap
+    let media: String?
+  }
+
+  // The URLs the transport was asked for, in order.
+  final class HopBox {
+    var urls: [String] = []
+  }
+
+  // What a call on a point needs: a value for each path parameter and each
+  // field its selector requires.
+  static func pointMatch(_ point: Value) -> VMap {
+    let match = VMap()
+    for arg in gpath(point, "args", "params").asList?.items ?? [] {
+      if let pname = gp(arg, "name").asString { match.entries[pname] = .string("p1") }
+    }
+    for field in gpath(point, "select", "exist").asList?.items ?? [] {
+      if let fname = field.asString { match.entries[fname] = .string("p1") }
+    }
+    return match
+  }
+
+  static func rawBinary(_ part: Value) -> Bool {
+    return gp(part, "kind").asString == "raw" && gp(part, "binary").asBool == true
+  }
+
+  // Every transfer this SDK can make, by its slots as the generator makes
+  // them: a raw binary load is a read slot, by its action or ''; a raw binary
+  // write is one by its action, and an unnamed one only beside an unnamed
+  // read. Any other raw binary write is an operation's own body, or an upload
+  // session's append. The handle is reached through CodecEntities.
+  static func binarySlots() -> [CapSlot] {
+    let entities = gp(SdkConfig.makeConfig(), "entity").asMap?.entries ?? [:]
+    let plainopts = VMap()
+    plainopts.entries["apikey"] = .string(canaryApikey)
+    let plain = CodagSDK(CodagCleanTest.offline(plainopts))
+    var out: [CapSlot] = []
+    for name in entities.keys.sorted() {
+      guard let make = CodecEntities.entities[name] else { continue }
+      let made = make(plain)
+      var unnamedRead = false
+      for load in gpath(entities[name] ?? .noval, "op", "load", "points").asList?.items ?? [] {
+        if rawBinary(gp(load, "response")) && gpath(load, "select", "$action").asString == nil {
+          unnamedRead = true
+        }
+      }
+      for op in ["load", "update", "patch", "create"] {
+        for point in gpath(entities[name] ?? .noval, "op", op, "points").asList?.items ?? [] {
+          let part = gp(point, "load" == op ? "response" : "body")
+          guard rawBinary(part) else {
+            continue
+          }
+          let action = gpath(point, "select", "$action").asString ?? ""
+          if "load" != op && action.isEmpty && !unnamedRead { continue }
+          if CodecEntities.handle(made, action.isEmpty ? nil : action) == nil { continue }
+          let match = pointMatch(point)
+          out.append(CapSlot(entity: name, slot: action,
+            way: "load" == op ? "read" : "write", match: match, media: gp(part, "media").asString))
+        }
+      }
+    }
+    return out
+  }
+
+  // What the other origin answers once the redirect is followed, carrying its
+  // own URL as the platform's would: a read's body as the transport streams a
+  // raw point's, a write's as JSON.
+  static func farAnswer(_ far: String, _ url: String, _ slot: CapSlot) -> Value {
+    if "transport" == far {
+      return .map(vm(("err", .nat(TransportError(message: "connection reset (URL was: \"" + url + "\")")))))
+    }
+    let ok = "ok" == far
+    let type = ok && "read" == slot.way ? (slot.media ?? "application/octet-stream") : "application/json"
+    // The denied body is written unescaped, so the URL in it is exactly the URL.
+    let text = ok ? ("read" == slot.way ? canaryContent : "{\"id\":\"p1\"}") :
+      "{\"error\":\"signature expired\",\"url\":\"" + url + "\"}"
+    let m = VMap()
+    m.entries["status"] = .int(ok ? 200 : 403)
+    m.entries["statusText"] = .string(ok ? "OK" : "Forbidden")
+    m.entries["headers"] = .map(vm(("content-type", .string(type)), ("content-location", .string(url))))
+    m.entries["url"] = .string(url)
+    if "read" == slot.way {
+      var pending: Data? = Data(text.utf8)
+      let reader: () throws -> Data? = {
+        let chunk = pending
+        pending = nil
+        return chunk
+      }
+      m.entries["stream"] = .nat(reader)
+    } else {
+      let data: Value = ok ? .map(vm(("id", .string("p1")))) :
+        .map(vm(("error", .string("signature expired")), ("url", .string(url))))
+      m.entries["json"] = .nat({ () -> Value in data } as NativeCall0)
+      m.entries["body"] = .string(text)
+    }
+    return .map(m)
+  }
+
+  // The transport beneath the hop rule: the API redirects every transfer to
+  // the capability URL, and that origin answers as far does.
+  static func capFetch(_ far: String, _ slot: CapSlot, _ hops: HopBox) -> SystemFetch {
+    return { url, def in
+      hops.urls.append(url)
+      if !url.hasPrefix("https://" + capHost + "/") {
+        let get = (gp(def, "method").asString ?? "GET").uppercased() == "GET"
+        let m = VMap()
+        m.entries["status"] = .int(get ? 302 : 307)
+        m.entries["statusText"] = .string("Redirect")
+        m.entries["headers"] = .map(vm(("location", .string(capability))))
+        m.entries["body"] = .string("")
+        m.entries["json"] = .nat({ () -> Value in .noval } as NativeCall0)
+        return .map(m)
+      }
+      return farAnswer(far, url, slot)
+    }
+  }
+
+  // A live client, as a transfer's redirect is followed only live; the other
+  // origin is one a write may follow to when listed.
+  static func capabilitySdk(
+    _ fetch: @escaping SystemFetch, _ box: SinkBox, _ listed: Bool, _ cleanopts: VMap? = nil
+  ) -> CodagSDK {
+    let feature = diagnostics(box)
+    let hosts: [Value] = listed ? [.string(capHost)] : []
+    feature.entries["binary"] = .map(vm(("active", .bool(false)), ("hosts", .list(VList(hosts)))))
+    if signs() {
+      feature.entries["hmac"] = .map(vm(("active", .bool(true))))
+    }
+    let clean = VMap()
+    clean.entries["values"] = .string(canaryValue)
+    for (k, v) in cleanopts?.entries ?? [:] { clean.entries[k] = v }
+    let opts = VMap()
+    opts.entries["base"] = .string("https://api.example.test")
+    opts.entries["apikey"] = .string(canaryApikey)
+    opts.entries["secret"] = .string(canarySecret)
+    opts.entries["clean"] = .map(clean)
+    opts.entries["feature"] = .map(feature)
+    opts.entries["extend"] = .list(VList([.nat(CaptureFeature(box))]))
+    opts.entries["system"] = .map(vm(("fetch", .nat(fetch))))
+    return CodagSDK(opts)
+  }
+
+  static func capTransfer(_ sdk: CodagSDK, _ slot: CapSlot, _ ctrl: VMap, _ box: SinkBox) -> Error? {
+    let held = ctrl.entries["explain"]?.asMap
+    guard let make = CodecEntities.entities[slot.entity] else {
+      return TransportError(message: "no accessor for " + slot.entity)
+    }
+    let entity = make(sdk)
+    _ = entity.data(.map(VMap(slot.match.entries)))
+    _ = entity.matchv(.map(VMap(slot.match.entries)))
+    guard let handle = CodecEntities.handle(entity, slot.slot.isEmpty ? nil : slot.slot) else {
+      return TransportError(message: "no binary handle on " + slot.entity)
+    }
+    var out: Any? = nil
+    var err: Error? = nil
+    do {
+      if "read" == slot.way {
+        out = try handle.bytes(nil, ctrl)
+      } else {
+        out = try handle.put(Data(canaryContentBytes), nil, ctrl)
+      }
+    } catch {
+      err = error
+    }
+    if let e = err { box.sinks += formsOf("error", e) }
+    if let o = out { box.sinks += formsOf("result", o) }
+    box.sinks += formsOf("match", entity.matchv(nil))
+    if let explain = ctrl.entries["explain"]?.asMap { box.sinks += formsOf("explain", explain) }
+    if let h = held, h !== ctrl.entries["explain"]?.asMap { box.sinks += formsOf("explain:held", h) }
+    box.sinks += formsOf("sdk", sdk)
+    return err
+  }
+
+  func testNoCredentialLeavesTheSdkInAnyForm() throws {
+    guard let target = CodagCleanTest.usableOp() else {
+      throw XCTSkip("no operation of this SDK completes against a plain 200; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    var errors: [String: Error] = [:]
+    var explains: [String: VMap] = [:]
+
+    for scenario in CodagCleanTest.scenarios {
+      for (vname, makeCtrl) in CodagCleanTest.variants {
+        let sdk = CodagCleanTest.makeSdk(scenario, box)
+        let ctrl = makeCtrl()
+        let err = CodagCleanTest.drive(sdk, target, ctrl, box)
+        let key = scenario.name + "/" + vname
+        if let e = err { errors[key] = e }
+        if let ex = ctrl.entries["explain"]?.asMap { explains[key] = ex }
+        box.sinks += CodagCleanTest.formsOf("sdk", sdk)
+      }
+    }
+
+    // A name given at run time replaces the declared one: the match leaves
+    // out whichever name prepareAuth placed.
+    _ = CodagCleanTest.drive(
+      CodagCleanTest.makeSdk(CodagCleanTest.scenarios[0], box, auth: vm(("name", .string("zzcred")))),
+      target, VMap(), box)
+
+    // A credential mistyped as a map traps at construction, so the refusal
+    // that trap carries is cleaned here as makeOptions cleans it.
+    let quotectx = Context(["options": vm(("apikey", .string(canaryApikey)),
+      ("clean", .map(vm(("values", .string(canaryValue))))))], nil)
+    quotectx.options = makeOptionsUtil(quotectx)
+    let refusal = cleanUtil(quotectx, .string("invalid options: Expected field apikey to be string, " +
+      "but found map: {\"value\":\"" + canaryApikey + "\",\"note\":\"" + canaryValue + "\"}"))
+    box.sinks.append(Sink(name: "rejected", text: refusal.asString ?? ""))
+
+    // An error a feature hook raises, quoting the request, skips makeError.
+    // A swift hook cannot throw, so no variant fails from PreUnexpected.
+    let hooked = CodagCleanTest.makeSdk(CodagCleanTest.scenarios[0], box, nil, [FailFeature()])
+    let hookerr = CodagCleanTest.drive(hooked, target, vm(("explain", .map(VMap()))), box)
+    XCTAssertNotNil(hookerr, "the failing hook should fail the operation")
+
+    // The explain record a stream call carries is cleaned however the stream
+    // is fed. A swift stream cannot raise, so there is no failing variant,
+    // and the record is complete once stream() returns.
+    let streams: [(String, [BaseFeature])] = [("stream-ok", [StreamOkFeature()]), ("stream-plain", [])]
+    for (label, extra) in streams {
+      let explain = VMap()
+      let streamed = CodagCleanTest.makeSdk(CodagCleanTest.scenarios[0], box, nil, extra)
+      let reqmatch = VMap()
+      for p in target.params { reqmatch.entries[p] = .string("p1") }
+      XCTAssertNoThrow(try target.candidate.accessor(streamed).stream(
+        target.op, vm(("reqmatch", .map(reqmatch))),
+        vm(("ctrl", .map(vm(("explain", .map(explain))))))), label + ": the stream should not fail")
+      XCTAssertFalse(explain.entries.isEmpty, label + ": the explain record was not filled")
+      box.sinks += CodagCleanTest.formsOf(label + ":explain", explain)
+    }
+
+    // The generated config's own clean block is read beside the caller's,
+    // and is not changed by it.
+    let config = vm(("options", .map(vm(("clean", .map(vm(
+      ("keys", .string("zzsens")), ("values", .string(canaryConfig)))))))))
+    let cfgctx = Context(
+      ["config": config, "options": vm(("clean", .map(vm(("values", .string(canaryValue))))))], nil)
+    cfgctx.options = makeOptionsUtil(cfgctx)
+    let seeded = cleanUtil(cfgctx, .string("config " + canaryConfig + " caller " + canaryValue)).asString ?? ""
+    box.sinks.append(Sink(name: "config-clean", text: seeded))
+    XCTAssertEqual(seeded, "config " + mask + " caller " + mask)
+    let bykey = cleanUtil(cfgctx, .map(vm(("my_zzsens", .string("x")), ("other", .string("y"))))).asMap
+    XCTAssertEqual(bykey?.entries["my_zzsens"], Value.string(mask))
+    XCTAssertEqual(bykey?.entries["other"], Value.string("y"))
+    XCTAssertEqual(gpath(config, "options", "clean", "values"), .string(canaryConfig))
+    XCTAssertEqual(gpath(config, "options", "clean", "keys"), .string("zzsens"))
+
+    // A coded SDK error inside a structure is cleaned like any other field.
+    let nested = cleanUtil(cfgctx, .map(vm(
+      ("err", .nat(CodagError("denied_" + canaryValue, "coded failure", nil))))))
+    box.sinks += CodagCleanTest.formsOf("coded-nested", nested)
+
+    // With no clean option at all, or a null one, the schema defaults still apply.
+    for clean in [Value.noval, Value.null] {
+      let fetch404: FetcherFunc = { _, url, fetchdef in
+        try CodagCleanTest.scenarios[1].respond(url, fetchdef)
+      }
+      let bareopts = VMap()
+      bareopts.entries["apikey"] = .string(canaryApikey)
+      bareopts.entries["secret"] = .string(canarySecret)
+      bareopts.entries["headers"] = .map(vm(("X-Custom-Token", .string(canaryHeader))))
+      bareopts.entries["utility"] = .map(vm(("fetcher", .nat(fetch404))))
+      if !clean.isNoval {
+        bareopts.entries["clean"] = clean
+      }
+      let bareerr = CodagCleanTest.drive(
+        CodagSDK(CodagCleanTest.offline(bareopts)), target, vm(("explain", .map(VMap()))), box)
+      XCTAssertNotNil(bareerr, "the 404 should fail with clean: " + stringify(clean))
+    }
+
+    // A feature's name is not a field name: only the sensitive names inside
+    // its settings register. An entity block, of entity settings or seeded
+    // records keyed by entity name and id, is not read at all, and nor are
+    // rbac's rules, keyed by entity and operation names.
+    let record = vm(("zztoken", .map(vm(("ZZTOKEN01", .map(vm(("note", .string("PLAINRECORD-t5r3e1w9")))))))))
+    let alias = vm(("zztoken", .map(vm(("alias", .map(vm(("zzkey", .string("PLAINALIAS-m2n4b6v8")))))))))
+    let featopts = VMap()
+    featopts.entries["apikey"] = .string(canaryApikey)
+    featopts.entries["feature"] = .map(vm(
+      ("zzsecrets", .map(vm(("active", .bool(false)), ("kind", .string("PLAINSETTING-q8w2e4r6"))))),
+      ("zzfeat", .map(vm(("active", .bool(false)), ("apitoken", .string("FEATTOKEN-z9y8x7w6"))))),
+      ("rbac", .map(vm(("active", .bool(false)),
+        ("rules", .map(vm(("zztoken.load", .string("PLAINRULE-k7j5h3g1")))))))),
+      ("test", .map(vm(("active", .bool(false)), ("entity", .map(record)))))))
+    featopts.entries["entity"] = .map(alias)
+    let fctx = Context(["options": featopts], nil)
+    fctx.options = makeOptionsUtil(fctx)
+    let fplain = cleanUtil(fctx, .string("kind PLAINSETTING-q8w2e4r6")).asString
+    let ftoken = cleanUtil(fctx, .string("token FEATTOKEN-z9y8x7w6")).asString
+    let frecord = cleanUtil(fctx, .string("record PLAINRECORD-t5r3e1w9")).asString
+    let falias = cleanUtil(fctx, .string("alias PLAINALIAS-m2n4b6v8")).asString
+    let frule = cleanUtil(fctx, .string("rule PLAINRULE-k7j5h3g1")).asString
+
+    // direct() returns its error rather than throwing it. Only the SDK's own
+    // error can be cleaned in place, so the coded transport is the one used.
+    let raw = CodagCleanTest.makeSdk(CodagCleanTest.scenarios[4], box).direct(vm(("path", .string("raw"))))
+    XCTAssertEqual(gp(raw, "ok"), .bool(false))
+    let rawerr = gp(raw, "err").asNative as? CodagError
+    box.sinks += CodagCleanTest.formsOf("direct", rawerr)
+
+    // The clean registry holds every credential in plain form, and is no option.
+    let heldopts = VMap()
+    heldopts.entries["apikey"] = .string(canaryApikey)
+    let held = CodagSDK(CodagCleanTest.offline(heldopts)).optionsMap()
+    var helddump = ""
+    dump(held, to: &helddump, maxDepth: 16)
+    XCTAssertEqual(gp(held, "apikey"), .string(canaryApikey))
+    let heldrest = helddump.range(of: canaryApikey).map { helddump.replacingCharacters(in: $0, with: "") } ?? helddump
+    XCTAssertEqual(leaks(heldrest), [], "optionsMap carries a credential beyond the option the caller set: " + helddump)
+
+    let leaked = box.sinks
+      .map { (name: $0.name, found: leaks($0.text)) }
+      .filter { !$0.found.isEmpty }
+
+    print("clean: swept \(box.sinks.count) surface(s), \(leaked.count) leak(s)")
+
+    XCTAssertEqual(leaked.count, 0, "credential leaked through: " +
+      leaked.map { $0.name + " [" + $0.found.joined(separator: ", ") + "]" }.joined(separator: "; "))
+
+    // The positive half: the slot the credential travelled in is masked,
+    // and an unregistered token in a response header is masked by name.
+    guard let notfound = errors["notfound/throw"] as? CodagError else {
+      XCTFail("the 404 scenario must throw")
+      return
+    }
+    XCTAssertEqual(notfound.status, 404)
+    let spec = notfound.specVal
+    if !authSuppressed && !CodagCleanTest.signs() {
+      if "query" == authWhere {
+        XCTAssertEqual(header(gp(spec, "query"), authName), .string(mask))
+      } else if "cookie" == authWhere {
+        let cookie = header(gp(spec, "headers"), "cookie").asString ?? ""
+        XCTAssertTrue(cookie.contains(mask), "cookie: " + cookie)
+      } else {
+        let cred = header(gp(spec, "headers"), authName).asString ?? ""
+        XCTAssertTrue(cred.hasSuffix(mask), authName + ": " + cred)
+      }
+    }
+    XCTAssertEqual(header(gp(spec, "headers"), "x-custom-token"), .string(mask))
+
+    XCTAssertEqual((errors["coded/throw"] as? CodagError)?.code, "denied_" + mask)
+
+    XCTAssertEqual(fplain, "kind PLAINSETTING-q8w2e4r6")
+    XCTAssertEqual(ftoken, "token " + mask)
+    XCTAssertEqual(frecord, "record PLAINRECORD-t5r3e1w9")
+    XCTAssertEqual(falias, "alias PLAINALIAS-m2n4b6v8")
+    XCTAssertEqual(frule, "rule PLAINRULE-k7j5h3g1")
+    XCTAssertEqual(rawerr?.code, "denied_" + mask)
+
+    let explained = explains["ok/explain"] ?? VMap()
+    let result = gp(explained, "result")
+    XCTAssertFalse(isNil(result), "the explain record should carry the result")
+    XCTAssertEqual(header(gp(result, "headers"), "x-session-token"), .string(mask))
+  }
+
+  func testTheSweepCanSeeALeakCleanSwitchedOffShowsTheCredential() throws {
+    guard let target = CodagCleanTest.usableOp() else {
+      throw XCTSkip("no operation of this SDK completes against a plain 200; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    let sdk = CodagCleanTest.makeSdk(CodagCleanTest.scenarios[1], box, vm(("active", .bool(false))))
+    let err = CodagCleanTest.drive(sdk, target, VMap(), box)
+    XCTAssertNotNil(err, "the 404 scenario must throw")
+
+    // Explaining a failure must not cost it its error.
+    let explained = CodagCleanTest.drive(
+      CodagCleanTest.makeSdk(CodagCleanTest.scenarios[1], SinkBox(), vm(("active", .bool(false)))),
+      target, vm(("explain", .map(VMap()))), SinkBox())
+    XCTAssertEqual(explained.map { errMessage($0) }, err.map { errMessage($0) },
+      "with clean off, explain lost the error")
+
+    let leaked = box.sinks.filter { !leaks($0.text).isEmpty }
+    XCTAssertTrue(!leaked.isEmpty, "with clean off, nothing showed the canary: the sweep is blind")
+
+    if !authSuppressed, !CodagCleanTest.signs(), let e = err as? CodagError {
+      let text = render(e.specVal)
+      XCTAssertTrue(text.contains(canaryApikey) || text.contains(base64(canaryApikey + ":" + canarySecret)),
+        "the raw spec should carry the credential when clean is off")
+    }
+  }
+
+  func testARegisteredValueUsedAsAPropertyNameIsMaskedCollisionsKept() {
+    let cfg = makeCleanConfig(gp(SdkSchema.optspec, "clean"))
+    let ctx = Context(["cleancfg": cfg], nil)
+    cleanAddUtil(ctx, .string("ZZVAL-abc123"))
+    cleanAddUtil(ctx, .string("ZZVAL-xyz789"))
+    let src = vm(("ZZVAL-abc123", .int(1)), ("ZZVAL-xyz789", .int(2)), ("plain", .int(3)))
+    guard let out = cleanUtil(ctx, .map(src)).asMap else {
+      XCTFail("clean of a map should be a map")
+      return
+    }
+    XCTAssertEqual(out.entries[mask], Value.int(1))
+    XCTAssertEqual(out.entries[mask + "#1"], Value.int(2))
+    XCTAssertEqual(out.entries["plain"], Value.int(3))
+    XCTAssertNil(out.entries["ZZVAL-abc123"])
+  }
+
+  func testCleanAddSensitiveRegistersEveryScalarUnderASensitiveName() {
+    let cfg = makeCleanConfig(gp(SdkSchema.optspec, "clean"))
+    let ctx = Context(["cleancfg": cfg], nil)
+    cleanAddSensitiveUtil(ctx, .map(vm(
+      ("apikey", .map(vm(("value", .string("NESTED-SECRET-1"))))),
+      ("headers", .map(vm(("X-Api-Token", .list(VList([.string("LISTED-SECRET-2")])))))),
+      ("secret", .int(123456789)),
+      ("name", .string("not-a-secret")))))
+    XCTAssertTrue(cfg.values.contains("NESTED-SECRET-1"))
+    XCTAssertTrue(cfg.values.contains("LISTED-SECRET-2"))
+    XCTAssertTrue(cfg.values.contains("123456789"))
+    XCTAssertFalse(cfg.values.contains("not-a-secret"))
+  }
+
+  func testNoBodyOfBytesLeavesTheSdkInAnyForm() throws {
+    guard let upload = CodagCleanTest.binaryOp() else {
+      throw XCTSkip("no operation of this SDK sends a binary body; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    let sent = SentBox()
+    var errors: [String: Error] = [:]
+    var explains: [String: VMap] = [:]
+
+    for (carrier, make) in CodagCleanTest.carriers {
+      for scenario in CodagCleanTest.scenarios.prefix(4) {
+        for (vname, makeCtrl) in CodagCleanTest.variants {
+          let key = carrier + "/" + scenario.name + "/" + vname
+          // The transport is where the bytes are meant to arrive, whole.
+          let seen = Scenario(name: scenario.name, respond: { url, fetchdef in
+            sent.bodies[key] = gp(fetchdef, "body")
+            return try scenario.respond(url, fetchdef)
+          })
+          let sdk = CodagCleanTest.makeSdk(seen, box)
+          let ctrl = makeCtrl()
+          let err = CodagCleanTest.drive(
+            sdk, upload.target, ctrl, box, CodagCleanTest.uploadData(upload, make()))
+          if let e = err { errors[key] = e }
+          if let ex = ctrl.entries["explain"]?.asMap { explains[key] = ex }
+          box.sinks += CodagCleanTest.formsOf("sdk", sdk)
+        }
+      }
+    }
+
+    let leaked = box.sinks
+      .map { (name: $0.name, found: contentLeaks($0.text)) }
+      .filter { !$0.found.isEmpty }
+
+    print("clean: content swept \(box.sinks.count) surface(s), \(leaked.count) leak(s)")
+
+    XCTAssertEqual(leaked.count, 0, "a body of bytes leaked through: " +
+      leaked.map { $0.name + " [" + $0.found.joined(separator: ", ") + "]" }.joined(separator: "; "))
+
+    // The request itself is untouched: what the transport was handed is the body.
+    for (carrier, _) in CodagCleanTest.carriers {
+      let handed = sent.bodies[carrier + "/notfound/throw"] ?? Value.noval
+      XCTAssertEqual(CodagCleanTest.textOf(handed), canaryContent,
+        carrier + ": the transport was handed something else")
+    }
+
+    // The positive half: where the body was, what describes it now is.
+    let desc = CodagCleanTest.described(canaryContentBytes.count, upload.media)
+    for (carrier, _) in CodagCleanTest.carriers {
+      guard let failed = errors[carrier + "/notfound/throw"] as? CodagError else {
+        XCTFail(carrier + ": the 404 scenario must throw")
+        continue
+      }
+      XCTAssertEqual(gp(failed.specVal, "body"), desc, carrier + ": the thrown spec")
+      let explained = explains[carrier + "/ok/explain"] ?? VMap()
+      XCTAssertEqual(gpath(explained, "spec", "body"), desc, carrier + ": the explain record")
+      // The explained fetch keeps the size of what was sent, never the body.
+      let fetched = explained.entries["fetchdef"]?.asMap
+      XCTAssertNil(fetched?.entries["body"], carrier + ": the explained fetch definition keeps the body")
+      XCTAssertEqual(fetched?.entries["bodySize"], .int(Int64(canaryContentBytes.count)),
+        carrier + ": the explained fetch definition")
+    }
+  }
+
+  // JSON prints a native as "<function>", whatever it holds, so only a
+  // string body is sure to show.
+  func testTheSweepCanSeeABodyCleanSwitchedOffShowsTheBytes() throws {
+    guard let upload = CodagCleanTest.binaryOp() else {
+      throw XCTSkip("no operation of this SDK sends a binary body; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    let sdk = CodagCleanTest.makeSdk(CodagCleanTest.scenarios[1], box, vm(("active", .bool(false))))
+    let err = CodagCleanTest.drive(
+      sdk, upload.target, vm(("explain", .map(VMap()))), box,
+      CodagCleanTest.uploadData(upload, .string(canaryContent)))
+    XCTAssertNotNil(err, "the 404 scenario must throw")
+
+    let leaked = box.sinks.filter { !contentLeaks($0.text).isEmpty }
+    XCTAssertTrue(!leaked.isEmpty, "with clean off, nothing showed the bytes: the sweep is blind")
+
+    if let e = err as? CodagError {
+      XCTAssertTrue(render(e.specVal).contains(canaryContent),
+        "the raw spec should carry the body when clean is off")
+    }
+  }
+
+  func testBytesAreDescribedWhereverTheySit() {
+    let cfg = makeCleanConfig(gp(SdkSchema.optspec, "clean"))
+    let ctx = Context(["cleancfg": cfg], nil)
+    let bytes = CodagCleanTest.described(canaryContentBytes.count, nil)
+
+    let live = Value.nat(Data(canaryContentBytes))
+    let held = VMap()
+    held.entries["deep"] = live
+    let src = VMap()
+    src.entries["held"] = .list(VList([.map(held)]))
+    src.entries["array"] = .nat(canaryContentBytes)
+    src.entries["x-upload-token"] = .nat(Data(canaryContentBytes))
+    src.entries["note"] = .string(canaryContent)
+    let cleaned = cleanUtil(ctx, .map(src))
+    XCTAssertEqual(gpath(cleaned, "held", "0", "deep"), bytes)
+    XCTAssertEqual(gp(cleaned, "array"), bytes)
+    XCTAssertEqual(gp(cleaned, "x-upload-token"), .string(mask))
+    XCTAssertEqual(gp(cleaned, "note"), .string(canaryContent))
+    XCTAssertEqual(held.entries["deep"], live)
+    XCTAssertEqual(cleanUtil(ctx, .nat(canaryContentBytes)), bytes)
+    XCTAssertEqual(cleanUtil(ctx, .string(canaryContent)), .string(canaryContent))
+
+    let offcfg = makeCleanConfig(.map(vm(("active", .bool(false)))))
+    let offctx = Context(["cleancfg": offcfg], nil)
+    XCTAssertEqual(cleanUtil(offctx, live), live)
+
+    // By the model: only at a point marked binary is a string body bytes.
+    func cleanedAt(_ declared: VMap, _ body: Value) -> Value {
+      let pctx = Context([
+        "cleancfg": cfg,
+        "point": vm(("body", .map(declared))),
+        "spec": Spec(vm(("body", body))),
+        "reqdata": vm(("$body", body)),
+      ], nil)
+      let seen = VMap()
+      seen.entries["spec"] = pctx.spec == nil ? .noval : .nat(pctx.spec!)
+      seen.entries["reqdata"] = .map(pctx.reqdata)
+      seen.entries["copy"] = .string(canaryContent)
+      seen.entries["x-copy-token"] = .string(canaryContent)
+      seen.entries["other"] = .string("unrelated")
+      return cleanUtil(pctx, .map(seen))
+    }
+
+    let binary = vm(("kind", .string("raw")), ("media", .string("audio/wav")), ("binary", .bool(true)))
+    let typed = CodagCleanTest.described(canaryContentBytes.count, "audio/wav")
+
+    let text = cleanedAt(binary, .string(canaryContent))
+    XCTAssertEqual(gpath(text, "spec", "body"), typed)
+    XCTAssertEqual(gpath(text, "reqdata", "$body"), typed)
+    XCTAssertEqual(gp(text, "copy"), typed)
+    XCTAssertEqual(gp(text, "x-copy-token"), .string(mask))
+    XCTAssertEqual(gp(text, "other"), .string("unrelated"))
+
+    let native = cleanedAt(binary, live)
+    XCTAssertEqual(gpath(native, "spec", "body"), typed)
+    XCTAssertEqual(gpath(native, "reqdata", "$body"), typed)
+    XCTAssertEqual(gp(native, "copy"), .string(canaryContent))
+
+    let plain = cleanedAt(vm(("kind", .string("raw")), ("media", .string("text/vtt"))), .string(canaryContent))
+    XCTAssertEqual(gpath(plain, "spec", "body"), .string(canaryContent))
+    XCTAssertEqual(gpath(plain, "reqdata", "$body"), .string(canaryContent))
+
+    let record = Value.map(vm(("name", .string("n1"))))
+    let json = cleanedAt(vm(("kind", .string("json")), ("media", .string("application/json"))), record)
+    XCTAssertEqual(gpath(json, "spec", "body", "name"), .string("n1"))
+  }
+
+  func testNoResponseOfBytesLeavesTheSdkInAnyForm() throws {
+    guard let target = CodagCleanTest.usableOp() else {
+      throw XCTSkip("no operation of this SDK completes against a plain 200; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    var errors: [String: Error] = [:]
+
+    for status in [200, 404, 500] {
+      for (vname, makeCtrl) in CodagCleanTest.variants {
+        let scenario = Scenario(name: "bytes", respond: { _, _ in bytesResponse(status, "audio/wav") })
+        let sdk = CodagCleanTest.makeSdk(scenario, box)
+        let err = CodagCleanTest.drive(sdk, target, makeCtrl(), box)
+        if let e = err { errors[String(status) + "/" + vname] = e }
+        box.sinks += CodagCleanTest.formsOf("sdk", sdk)
+      }
+    }
+
+    let leaked = box.sinks
+      .map { (name: $0.name, found: contentLeaks($0.text, canaryResponse)) }
+      .filter { !$0.found.isEmpty }
+
+    print("clean: response swept \(box.sinks.count) surface(s), \(leaked.count) leak(s)")
+
+    XCTAssertEqual(leaked.count, 0, "a response of bytes leaked through: " +
+      leaked.map { $0.name + " [" + $0.found.joined(separator: ", ") + "]" }.joined(separator: "; "))
+
+    // The failure still names what it could not read.
+    guard let failed = errors["200/throw"] as? CodagError else {
+      XCTFail("a response of bytes must fail the operation")
+      return
+    }
+    XCTAssertEqual(failed.code, "response_content_type")
+    XCTAssertTrue(failed.message.contains("audio/wav"), "the error does not name the type: " + failed.message)
+  }
+
+  func testTheSweepCanSeeAResponseCleanSwitchedOffShowsTheBytes() throws {
+    guard let target = CodagCleanTest.usableOp() else {
+      throw XCTSkip("no operation of this SDK completes against a plain 200; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    let scenario = Scenario(name: "bytes", respond: { _, _ in bytesResponse(200, "audio/wav") })
+    let sdk = CodagCleanTest.makeSdk(scenario, box, vm(("active", .bool(false))))
+    let err = CodagCleanTest.drive(sdk, target, VMap(), box)
+    XCTAssertNotNil(err, "a response of bytes must fail the operation")
+    let leaked = box.sinks.filter { !contentLeaks($0.text, canaryResponse).isEmpty }
+    XCTAssertTrue(!leaked.isEmpty, "with clean off, nothing showed the response: the sweep is blind")
+  }
+
+  func testNoCapabilityUrlLeavesTheSdkInAnyForm() throws {
+    let slots = CodagCleanTest.binarySlots()
+    if slots.isEmpty {
+      print("clean: capability skipped, this SDK declares no binary slot")
+      print("clean: capability swept 0 surface(s), 0 leak(s)")
+      throw XCTSkip("no slot of this SDK moves bytes; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    let hops = HopBox()
+    var errors: [String: Error] = [:]
+
+    for slot in slots {
+      // A write follows to another origin only where its host is listed.
+      for listed in "write" == slot.way ? [true, false] : [false] {
+        for far in ["ok", "denied", "transport"] {
+          for (vname, makeCtrl) in CodagCleanTest.variants {
+            let listing = listed ? "listed" : "unlisted"
+            let key = "\(slot.entity)/\(slot.slot)/\(slot.way)/\(listing)/\(far)/\(vname)"
+            let sdk = CodagCleanTest.capabilitySdk(CodagCleanTest.capFetch(far, slot, hops), box, listed)
+            if let e = CodagCleanTest.capTransfer(sdk, slot, makeCtrl(), box) { errors[key] = e }
+          }
+        }
+      }
+    }
+
+    let leaked = box.sinks
+      .map { (name: $0.name, found: CodagCleanTest.capabilityLeaks($0.text)) }
+      .filter { !$0.found.isEmpty }
+
+    print("clean: capability swept \(box.sinks.count) surface(s), \(leaked.count) leak(s)")
+
+    XCTAssertEqual(leaked.count, 0, "a capability URL leaked through: " +
+      leaked.map { $0.name + " [" + $0.found.joined(separator: ", ") + "]" }.joined(separator: "; "))
+
+    // The positive half: the redirect was followed, and what was refused says so.
+    XCTAssertTrue(hops.urls.contains(CodagCleanTest.capability),
+      "no transfer reached the other origin: the sweep followed nothing")
+    for slot in slots where "write" == slot.way {
+      let refused = errors[slot.entity + "/" + slot.slot + "/write/unlisted/ok/throw"] as? CodagError
+      XCTAssertEqual(refused?.code, "binary_redirect_refused", "an unlisted write must refuse the redirect")
+    }
+  }
+
+  func testTheSweepCanSeeACapabilityUrlCleanSwitchedOffShowsIt() throws {
+    guard let slot = CodagCleanTest.binarySlots().first else {
+      throw XCTSkip("no slot of this SDK moves bytes; nothing to sweep")
+    }
+
+    let box = SinkBox()
+    let fetch = CodagCleanTest.capFetch("transport", slot, HopBox())
+    let sdk = CodagCleanTest.capabilitySdk(fetch, box, true, vm(("active", .bool(false))))
+    let err = CodagCleanTest.capTransfer(sdk, slot, vm(("explain", .map(VMap()))), box)
+    XCTAssertNotNil(err, "a transport failure at the other origin must fail the transfer")
+    let leaked = box.sinks.filter { !CodagCleanTest.capabilityLeaks($0.text).isEmpty }
+    XCTAssertTrue(!leaked.isEmpty, "with clean off, nothing showed the capability URL: the sweep is blind")
+  }
+}

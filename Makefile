@@ -9,14 +9,17 @@
 # passed on the command line.
 #
 # Publication state (from the model):
+#   csharp   nuget (publish pending: deploy publishes the git tag only) https://www.nuget.org
 #   go       tag-only
 #   go-cli   tag-only
 #   go-mcp   tag-only
+#   java     maven-central (publish pending: deploy publishes the git tag only) https://central.sonatype.com
 #   lua      luarocks (publish pending: deploy publishes the git tag only) https://luarocks.org
 #   php      packagist (publish pending: deploy publishes the git tag only) https://packagist.org
 #   postman  tag-only
 #   py       pypi (publish pending: deploy publishes the git tag only) https://pypi.org
 #   rb       rubygems (publish pending: deploy publishes the git tag only) https://rubygems.org
+#   swift    swiftpm (publish pending: deploy publishes the git tag only) https://swift.org/package-manager
 #   ts       npm (publish pending: deploy publishes the git tag only) https://registry.npmjs.org
 #
 #   make deploy               list per-target deploy commands
@@ -34,15 +37,18 @@
 SHELL := /bin/bash
 
 GITHUB_ALIAS ?= github
+NUGET_ALIAS ?= nuget
+MAVEN_CENTRAL_ALIAS ?= central
 LUAROCKS_ALIAS ?= luarocks
 PACKAGIST_ALIAS ?= packagist
 PYPI_ALIAS ?= pypi
 RUBYGEMS_ALIAS ?= gem
+SWIFTPM_ALIAS ?= swiftpm
 NPM_ALIAS ?= npm
 
 BORU_DRY_RUN_FILLER := BORU-DRY-RUN-FILLER-NOT-A-REAL-SECRET
 
-TARGETS := go go-cli go-mcp lua php postman py rb ts
+TARGETS := csharp go go-cli go-mcp java lua php postman py rb swift ts
 
 .PHONY: deploy deploy-dry \
   $(addprefix deploy-,$(TARGETS)) $(addprefix deploy-dry-,$(TARGETS)) \
@@ -52,19 +58,43 @@ deploy:
 	@echo "Deployment is per-target — pick one (each upload is irreversible):"
 	@echo "  make deploy-<target>    targets: $(TARGETS)"
 	@echo "Registry state is set in the model (.sdk/model/target/<t>.aontu):"
+	@echo "  deploy-csharp   nuget publish pending (deploy = git tag only)"
 	@echo "  deploy-go       tag-only"
 	@echo "  deploy-go-cli   tag-only"
 	@echo "  deploy-go-mcp   tag-only"
+	@echo "  deploy-java     maven-central publish pending (deploy = git tag only)"
 	@echo "  deploy-lua      luarocks publish pending (deploy = git tag only)"
 	@echo "  deploy-php      packagist publish pending (deploy = git tag only)"
 	@echo "  deploy-postman  tag-only"
 	@echo "  deploy-py       pypi publish pending (deploy = git tag only)"
 	@echo "  deploy-rb       rubygems publish pending (deploy = git tag only)"
+	@echo "  deploy-swift    swiftpm publish pending (deploy = git tag only)"
 	@echo "  deploy-ts       npm publish pending (deploy = git tag only)"
 	@echo "Rehearse everything safely first: make deploy-dry"
 
 deploy-dry: $(addprefix deploy-dry-,$(TARGETS))
 	@echo "deploy-dry: all targets rehearsed OK ($(TARGETS))"
+
+deploy-csharp:
+	@echo "deploy-csharp: nuget publication is pending — publishing the git tag only."
+	boru vault exec --for=github=$(GITHUB_ALIAS) -- $(MAKE) tag-push-csharp
+
+deploy-dry-csharp:
+	boru vault exec --dry-run --for=github=$(GITHUB_ALIAS) -- $(MAKE) tag-push-csharp
+
+tag-push-csharp:
+	@set -e; tag="csharp/v0.0.1"; \
+	token="$${GITHUB_TOKEN:-$$GH_TOKEN}"; \
+	if [ "$$token" = "$(BORU_DRY_RUN_FILLER)" ]; then \
+	  echo "[dry-run] boru filler token detected: would create (if missing) and push tag $$tag; nothing pushed."; exit 0; fi; \
+	if [ -z "$$token" ]; then echo "tag-push-csharp: no GITHUB_TOKEN in env — run via make deploy-csharp (boru vault exec)"; exit 1; fi; \
+	url=$$(git remote get-url origin | sed -E 's#^git@github.com:#https://github.com/#'); \
+	hdr="AUTHORIZATION: basic $$(printf 'x-access-token:%s' "$$token" | base64 | tr -d '\n')"; \
+	if git rev-parse -q --verify "refs/tags/$$tag" >/dev/null; then \
+	  echo "tag $$tag already exists — pushing existing tag"; \
+	else git tag -a "$$tag" -m "Release $$tag"; fi; \
+	git -c http.extraheader="$$hdr" push "$$url" "$$tag"; \
+	echo "pushed $$tag (nuget publication is pending — tag-only deploy)"
 
 deploy-go:
 	boru vault exec --for=github=$(GITHUB_ALIAS) -- $(MAKE) -C go publish
@@ -117,6 +147,27 @@ tag-push-go-mcp:
 	else git tag -a "$$tag" -m "Release $$tag"; fi; \
 	git -c http.extraheader="$$hdr" push "$$url" "$$tag"; \
 	echo "pushed $$tag (tag-only port)"
+
+deploy-java:
+	@echo "deploy-java: maven-central publication is pending — publishing the git tag only."
+	boru vault exec --for=github=$(GITHUB_ALIAS) -- $(MAKE) tag-push-java
+
+deploy-dry-java:
+	boru vault exec --dry-run --for=github=$(GITHUB_ALIAS) -- $(MAKE) tag-push-java
+
+tag-push-java:
+	@set -e; tag="java/v0.0.1"; \
+	token="$${GITHUB_TOKEN:-$$GH_TOKEN}"; \
+	if [ "$$token" = "$(BORU_DRY_RUN_FILLER)" ]; then \
+	  echo "[dry-run] boru filler token detected: would create (if missing) and push tag $$tag; nothing pushed."; exit 0; fi; \
+	if [ -z "$$token" ]; then echo "tag-push-java: no GITHUB_TOKEN in env — run via make deploy-java (boru vault exec)"; exit 1; fi; \
+	url=$$(git remote get-url origin | sed -E 's#^git@github.com:#https://github.com/#'); \
+	hdr="AUTHORIZATION: basic $$(printf 'x-access-token:%s' "$$token" | base64 | tr -d '\n')"; \
+	if git rev-parse -q --verify "refs/tags/$$tag" >/dev/null; then \
+	  echo "tag $$tag already exists — pushing existing tag"; \
+	else git tag -a "$$tag" -m "Release $$tag"; fi; \
+	git -c http.extraheader="$$hdr" push "$$url" "$$tag"; \
+	echo "pushed $$tag (maven-central publication is pending — tag-only deploy)"
 
 deploy-lua:
 	@echo "deploy-lua: luarocks publication is pending — publishing the git tag only."
@@ -222,6 +273,27 @@ tag-push-rb:
 	else git tag -a "$$tag" -m "Release $$tag"; fi; \
 	git -c http.extraheader="$$hdr" push "$$url" "$$tag"; \
 	echo "pushed $$tag (rubygems publication is pending — tag-only deploy)"
+
+deploy-swift:
+	@echo "deploy-swift: swiftpm publication is pending — publishing the git tag only."
+	boru vault exec --for=github=$(GITHUB_ALIAS) -- $(MAKE) tag-push-swift
+
+deploy-dry-swift:
+	boru vault exec --dry-run --for=github=$(GITHUB_ALIAS) -- $(MAKE) tag-push-swift
+
+tag-push-swift:
+	@set -e; tag="swift/v0.0.1"; \
+	token="$${GITHUB_TOKEN:-$$GH_TOKEN}"; \
+	if [ "$$token" = "$(BORU_DRY_RUN_FILLER)" ]; then \
+	  echo "[dry-run] boru filler token detected: would create (if missing) and push tag $$tag; nothing pushed."; exit 0; fi; \
+	if [ -z "$$token" ]; then echo "tag-push-swift: no GITHUB_TOKEN in env — run via make deploy-swift (boru vault exec)"; exit 1; fi; \
+	url=$$(git remote get-url origin | sed -E 's#^git@github.com:#https://github.com/#'); \
+	hdr="AUTHORIZATION: basic $$(printf 'x-access-token:%s' "$$token" | base64 | tr -d '\n')"; \
+	if git rev-parse -q --verify "refs/tags/$$tag" >/dev/null; then \
+	  echo "tag $$tag already exists — pushing existing tag"; \
+	else git tag -a "$$tag" -m "Release $$tag"; fi; \
+	git -c http.extraheader="$$hdr" push "$$url" "$$tag"; \
+	echo "pushed $$tag (swiftpm publication is pending — tag-only deploy)"
 
 deploy-ts:
 	@echo "deploy-ts: npm publication is pending — publishing the git tag only."

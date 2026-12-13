@@ -44,7 +44,7 @@ flowchart LR
   click e_workspace_policy href "https://github.com/voxgig-sdk/codag-sdk#entity-workspace_policy"
 ```
 
-> TypeScript, Python, PHP, Go, Ruby, Lua SDKs, a CLI with an interactive REPL, an MCP server for AI agents, and the Postman collections package — all generated from one OpenAPI spec by [@voxgig/sdkgen](https://github.com/voxgig/sdkgen).
+> TypeScript, Python, PHP, Go, Ruby, Lua, C#, Java, Swift SDKs, a CLI with an interactive REPL, an MCP server for AI agents, and the Postman collections package — all generated from one OpenAPI spec by [@voxgig/sdkgen](https://github.com/voxgig/sdkgen).
 
 > **Features:** `debug`, `idempotency`, `metrics`, `paging`, `ratelimit`, `retry`, `secrets`, `test`, `timeout` — opt-in,
 > inactive until switched on, and configured per client. See the Features
@@ -215,6 +215,32 @@ local client = sdk.test()
 local result, err = client:Timeseries():load()
 ```
 
+### C#
+
+```csharp
+var client = CodagSDK.TestSDK(null, null);
+var timeseries = (IEntity)client.Timeseries().Load(null)!;
+Console.WriteLine(StructUtils.Jsonify(timeseries.Data()));
+```
+
+### Java
+
+```java
+CodagSDK client = CodagSDK.testSDK(null, null);
+SdkEntity timeseries = (SdkEntity) client.timeseries(null).load(null, null);
+System.out.println(timeseries.data());
+```
+
+### Swift
+
+```swift
+let client = CodagSDK.testSDK(nil, nil)
+let timeseries = try client.Timeseries().load(nil, nil)
+if let timeseriesEntity = timeseries.asNative as? Entity {
+    print(timeseriesEntity.data())
+}
+```
+
 ## Packages
 
 | Language | Package | Install |
@@ -225,6 +251,9 @@ local result, err = client:Timeseries():load()
 | Go | `github.com/voxgig-sdk/codag-sdk/go` | `go get github.com/voxgig-sdk/codag-sdk/go@latest` |
 | Ruby | `voxgig-sdk-codag-sdk` | publish pending — [install from source](rb/README.md#install) |
 | Lua | `voxgig-sdk-codag-sdk` | publish pending — [install from source](lua/README.md#install) |
+| C# | `Codag.Sdk` | publish pending — [install from source](csharp/README.md#install) |
+| Java | `com.voxgig:codag-sdk` | publish pending — [install from source](java/README.md#install) |
+| Swift | `CodagSdk` | publish pending — [install from source](swift/README.md#install) |
 | Go CLI | `github.com/voxgig-sdk/codag-sdk/go-cli` | `go install github.com/voxgig-sdk/codag-sdk/go-cli@latest` |
 | Go MCP server | `github.com/voxgig-sdk/codag-sdk/go-mcp` | `go install github.com/voxgig-sdk/codag-sdk/go-mcp@latest` |
 
@@ -257,6 +286,9 @@ Add the Codag Agent Cost API SDK to this project, in the project's own language:
 - Go: install it with `go get github.com/voxgig-sdk/codag-sdk/go@latest`; the test client is `sdk.Test()`.
 - Ruby: install it from the release tag; the test client is `CodagSDK.test`.
 - Lua: install it from the release tag; the test client is `sdk.test()`.
+- C#: install it from the release tag; the test client is `CodagSDK.TestSDK(null, null)`.
+- Java: install it from the release tag; the test client is `CodagSDK.testSDK(null, null)`.
+- Swift: install it from the release tag; the test client is `CodagSDK.testSDK(nil, nil)`.
 The release tags are at https://github.com/voxgig-sdk/codag-sdk/tags.
 Write one test that builds the test client, which answers from an
 in-memory mock with no network or credentials, calls one entity
@@ -269,7 +301,7 @@ Then show me how to build the live client with my API key.
 
 | Surface | Path |
 | --- | --- |
-| **SDK** (TypeScript, Python, PHP, Go, Ruby, Lua) | `ts/` `py/` `php/` `go/` `rb/` `lua/` |
+| **SDK** (TypeScript, Python, PHP, Go, Ruby, Lua, C#, Java, Swift) | `ts/` `py/` `php/` `go/` `rb/` `lua/` `csharp/` `java/` `swift/` |
 | **CLI** | `go-cli/` |
 | **MCP server** | `go-mcp/` |
 | **Postman collections** | `postman/` |
@@ -380,6 +412,43 @@ local client = sdk.new({
 
 ```
 
+### C#
+
+```csharp
+using CodagSdk;
+
+var client = new CodagSDK(new Dictionary<string, object?>
+{
+    ["apikey"] = Environment.GetEnvironmentVariable("CODAG_APIKEY"),
+});
+
+```
+
+### Java
+
+```java
+import java.util.Map;
+import voxgig.codagsdk.core.CodagSDK;
+
+Map<String, Object> options = new java.util.LinkedHashMap<>();
+options.put("apikey", System.getenv("CODAG_APIKEY"));
+CodagSDK client = new CodagSDK(options);
+
+```
+
+### Swift
+
+```swift
+import CodagSdk
+import Foundation
+
+let options = VMap()
+options.entries["apikey"] = .string(
+    ProcessInfo.processInfo.environment["CODAG_APIKEY"] ?? "")
+let client = CodagSDK(options)
+
+```
+
 ## Direct and prepare
 
 For endpoints the entity model doesn't cover, use the low-level methods:
@@ -455,6 +524,33 @@ local result, err = client:direct({
   method = "GET",
   params = { id = "example" },
 })
+```
+
+**C#:**
+```csharp
+var result = client.Direct(new Dictionary<string, object?>
+{
+    ["path"] = "/api/resource/{id}",
+    ["method"] = "GET",
+    ["params"] = new Dictionary<string, object?> { ["id"] = "example" },
+});
+```
+
+**Java:**
+```java
+Map<String, Object> result = client.direct(Map.of(
+    "path", "/api/resource/{id}",
+    "method", "GET",
+    "params", Map.of("id", "example")));
+```
+
+**Swift:**
+```swift
+let result = client.direct(VMap([
+    ("path", .string("/api/resource/{id}")),
+    ("method", .string("GET")),
+    ("params", .map([("id", .string("example"))])),
+]))
 ```
 
 ## Advanced
@@ -558,6 +654,9 @@ The full story: [voxgig.com/sdk/custom](https://voxgig.com/sdk/custom).
 - [Go](go/README.md)
 - [Ruby](rb/README.md)
 - [Lua](lua/README.md)
+- [C#](csharp/README.md)
+- [Java](java/README.md)
+- [Swift](swift/README.md)
 
 ## Upstream API
 

@@ -1,0 +1,182 @@
+// Statistics capture. Records per-operation counters and latency for every
+// call: totals plus a breakdown keyed by `<entity>.<op>`, or
+// `<entity>.<op>:<action>` for a custom action. Timing starts at
+// endpoint resolution (PrePoint) and stops when the call returns (PreDone)
+// or fails (PreUnexpected); each operation is recorded exactly once (the
+// per-context start marker in ctx.Out is consumed on record). The clock is
+// injectable (`now`) for deterministic tests.
+
+using CodagSdk.Util;
+
+using static CodagSdk.Feature.FeatureOptions;
+
+namespace CodagSdk.Feature;
+
+public class MetricsBucket
+{
+    public int Count;
+    public int Ok;
+    public int Err;
+    public long TotalMs;
+    public long MaxMs;
+
+    // Bytes the file transfers recorded here moved; null until one is.
+    public MetricsBytes? Bytes;
+
+    public Dictionary<string, object?> Record()
+    {
+        var record = new Dictionary<string, object?>
+        {
+            ["count"] = Count, ["ok"] = Ok, ["err"] = Err, ["totalMs"] = TotalMs, ["maxMs"] = MaxMs,
+        };
+        if (Bytes != null)
+        {
+            record["bytes"] = new Dictionary<string, object?> { ["read"] = Bytes.Read, ["written"] = Bytes.Written };
+        }
+        return record;
+    }
+}
+
+public class MetricsBytes
+{
+    public long Read;
+    public long Written;
+}
+
+public class MetricsFeature : BaseFeature
+{
+    private CodagSDK? _client;
+    private Dictionary<string, object?>? _options;
+
+    // Aggregates (mirrors the ts client._metrics record).
+    public MetricsBucket Total = new();
+    public Dictionary<string, MetricsBucket> Ops = new();
+
+    private const string StartKey = "metrics_start";
+
+    public MetricsFeature()
+    {
+        Version = "0.0.1";
+        Name = "metrics";
+        Active = true;
+    }
+
+    public override void Init(Context ctx, Dictionary<string, object?> options)
+    {
+        _client = ctx.Client;
+        _options = options;
+        Active = FoptBool(options, "active", false);
+
+        Total = new MetricsBucket();
+        Ops = new Dictionary<string, MetricsBucket>();
+    }
+
+    public override void PrePoint(Context ctx)
+    {
+        if (!Active)
+        {
+            return;
+        }
+        ctx.Out[StartKey] = FoptNow(_options)();
+    }
+
+    public override void PreDone(Context ctx)
+    {
+        // Classify by the actual result: a 4xx/5xx that flows through still
+        // reaches PreDone before the pipeline errors.
+        Record(ctx, ctx.Result != null && ctx.Result.Ok && ctx.Result.Err == null);
+    }
+
+    public override void PreUnexpected(Context ctx)
+    {
+        Record(ctx, false);
+    }
+
+    private void Record(Context ctx, bool ok)
+    {
+        // Record once per operation: the missing start marker makes a second
+        // call (PreDone followed by PreUnexpected on failure) a no-op.
+        if (!ctx.Out.TryGetValue(StartKey, out var raw) || raw is not long start)
+        {
+            return;
+        }
+        ctx.Out.Remove(StartKey);
+
+        var dur = FoptNow(_options)() - start;
+        if (dur < 0)
+        {
+            dur = 0;
+        }
+
+        var key = SdkUtility.OpFileKey(ctx);
+
+        if (!Ops.TryGetValue(key, out var op))
+        {
+            op = new MetricsBucket();
+            Ops[key] = op;
+        }
+
+        Bump(Total, ok, dur);
+        Bump(op, ok, dur);
+
+        // Bytes a file transfer moved, beside the counts; never the bytes.
+        if (SdkUtility.TransferMoved(ctx) is { Bytes: long count } moved)
+        {
+            foreach (var bucket in new[] { Total, op })
+            {
+                bucket.Bytes ??= new MetricsBytes();
+                if ("read" == moved.Direction)
+                {
+                    bucket.Bytes.Read += count;
+                }
+                else
+                {
+                    bucket.Bytes.Written += count;
+                }
+            }
+        }
+
+        if (Opt(_options, "sink") is Action<Dictionary<string, object?>> sink)
+        {
+            var counters = Counters(ctx);
+            // A failing sink never changes the operation's outcome.
+            try
+            {
+                sink(counters);
+            }
+            catch (System.Exception)
+            {
+            }
+        }
+    }
+
+    // Each bucket is cleaned on its own, so a sensitive word in an operation
+    // name cannot mask the counters filed under it.
+    private Dictionary<string, object?> Counters(Context ctx)
+    {
+        var ops = new Dictionary<string, object?>();
+        foreach (var entry in Ops)
+        {
+            ops[entry.Key] = Fclean(ctx, entry.Value.Record());
+        }
+        return new Dictionary<string, object?> { ["total"] = Fclean(ctx, Total.Record()), ["ops"] = ops };
+    }
+
+    private static void Bump(MetricsBucket bucket, bool ok, long dur)
+    {
+        bucket.Count++;
+        if (ok)
+        {
+            bucket.Ok++;
+        }
+        else
+        {
+            bucket.Err++;
+        }
+        bucket.TotalMs += dur;
+        if (dur > bucket.MaxMs)
+        {
+            bucket.MaxMs = dur;
+        }
+    }
+}

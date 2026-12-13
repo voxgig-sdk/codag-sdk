@@ -1,6 +1,6 @@
 ---
 name: codag-sdk
-description: "Call the Codag Agent Cost API through its generated SDK in Go, Lua, PHP, Python, Ruby, TypeScript: build a client, test offline with the mock client, and use its entities (ActionEnvelope, Breakdown, Health, MetricsBatch, ModelPrice, Reliability, Report, Status, Timeseries, UsageSummary, WorkspacePolicy). Use when writing or changing code that calls this API."
+description: "Call the Codag Agent Cost API through its generated SDK in C#, Go, Java, Lua, PHP, Python, Ruby, Swift, TypeScript: build a client, test offline with the mock client, and use its entities (ActionEnvelope, Breakdown, Health, MetricsBatch, ModelPrice, Reliability, Report, Status, Timeseries, UsageSummary, WorkspacePolicy). Use when writing or changing code that calls this API."
 ---
 
 # Codag SDK
@@ -9,11 +9,14 @@ Codag cuts what coding agents spend on large tool results: its CLI attaches to C
 
 ## Set up
 
+- C# (`csharp/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `CodagSDK.TestSDK(null, null)`.
 - Go (`go/`): install it with `go get github.com/voxgig-sdk/codag-sdk/go@latest`. The test client is `sdk.Test()`.
+- Java (`java/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `CodagSDK.testSDK(null, null)`.
 - Lua (`lua/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `sdk.test()`.
 - PHP (`php/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `CodagSDK::test()`.
 - Python (`py/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `CodagSDK.test()`.
 - Ruby (`rb/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `CodagSDK.test`.
+- Swift (`swift/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `CodagSDK.testSDK(nil, nil)`.
 - TypeScript (`ts/`): install it from the release tag at https://github.com/voxgig-sdk/codag-sdk/tags. The test client is `CodagSDK.test()`.
 
 ## Rules

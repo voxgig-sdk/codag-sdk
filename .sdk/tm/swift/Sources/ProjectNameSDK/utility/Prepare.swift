@@ -1,0 +1,406 @@
+// Codag SDK utility: request preparation steps (method, path, params,
+// query, headers, body) plus param resolution. The auth step is GENERATED
+// into utility/PrepareAuth.swift - see the note below.
+
+import Foundation
+
+private let methodMap: [String: String] = [
+  "create": "POST",
+  "update": "PUT",
+  "load": "GET",
+  "list": "GET",
+  "remove": "DELETE",
+  "patch": "PATCH",
+]
+
+func prepareMethodUtil(_ ctx: Context) -> String {
+  let opname = ctx.op!.name
+
+  // The API definition is authoritative: a POST-only or PATCH-based API
+  // exposes `update` as POST or PATCH, not the PUT the op name implies.
+  // Only fall back to the op-name convention when the point has no method.
+  if let pm = gp(ctx.point, "method").asString, !pm.isEmpty {
+    return pm.uppercased()
+  }
+
+  // No default: an op name outside the convention resolves to NO method,
+  // exactly as the ts reference (`methodMap[key]` is undefined there) and
+  // go's "" spelling of the same no-value. The silent-pass inline runner
+  // hid a stray "GET" fallback here; the shared corpus (prepareMethod,
+  // opname "bad" -> null) pins it now.
+  return methodMap[opname] ?? ""
+}
+
+func preparePathUtil(_ ctx: Context) -> String {
+  let parts = gp(ctx.point, "parts").asList ?? VList()
+  return join(.list(parts), "/", true)
+}
+
+// The arguments a point declares in one location, query or header, each with
+// the name it travels under and the value this call passes in its match or
+// else its data. Unlike a path parameter, the entity's stored match and data
+// never supply one.
+func callArgs(_ ctx: Context, _ kind: String) -> [(name: String, wire: String, val: Value)] {
+  var out: [(name: String, wire: String, val: Value)] = []
+  guard let defs = gpath(ctx.point, "args", kind).asList else { return out }
+  for ad in defs.items {
+    guard let name = gp(ad, "name").asString, !name.isEmpty else { continue }
+    let orig = gp(ad, "orig").asString ?? ""
+    var val = gp(ctx.reqmatch, name)
+    if isNil(val) { val = gp(ctx.reqdata, name) }
+    out.append((name: name, wire: orig.isEmpty ? name : orig, val: val))
+  }
+  return out
+}
+
+func prepareHeadersUtil(_ ctx: Context) -> VMap {
+  let options = ctx.client!.optionsMap()
+  let headers = gp(options, "headers")
+  let out = mediaHeaders(ctx.point, isNil(headers) ? VMap() : (clone(headers).asMap ?? VMap()))
+
+  // A header argument replaces a default of the same name, whatever its case.
+  for arg in callArgs(ctx, "header") where !isNil(arg.val) {
+    let key = arg.wire.lowercased()
+    for k in out.entries.keys where k.lowercased() == key {
+      _ = out.entries.removeValue(forKey: k)
+    }
+    out.entries[key] = .string(stringify(arg.val))
+  }
+
+  // A cookie argument travels in the cookie header, form serialized and
+  // percent-encoded, replacing a cookie of the same name among those the
+  // caller's headers already send.
+  let sent = callArgs(ctx, "cookie").filter { !isNil($0.val) }
+  if !sent.isEmpty {
+    let names = sent.flatMap { arg in
+      arg.val.asMap != nil ? keysof(arg.val).map { escurl(.string($0)) } : [arg.wire]
+    }
+    var kept: [String] = []
+    for k in out.entries.keys where k.lowercased() == "cookie" {
+      if let given = out.entries[k]?.asString { kept.append(contentsOf: cookieKeep(given, names)) }
+      _ = out.entries.removeValue(forKey: k)
+    }
+    for arg in sent {
+      let pair = cookiePair(arg.wire, arg.val)
+      if !pair.isEmpty { kept.append(pair) }
+    }
+    if !kept.isEmpty { out.entries["cookie"] = .string(kept.joined(separator: "; ")) }
+  }
+  return out
+}
+
+// The form style of a cookie parameter: a list repeats the name, a map sends
+// its own keys, and every value is percent-encoded.
+private func cookiePair(_ wire: String, _ val: Value) -> String {
+  let esc = { (v: Value) in escurl(.string(stringify(v))) }
+  var pairs: [String] = []
+  if let items = val.asList?.items {
+    for item in items { pairs.append(wire + "=" + esc(item)) }
+  } else if let entries = val.asMap?.entries {
+    for key in keysof(val) { pairs.append(escurl(.string(key)) + "=" + esc(entries[key] ?? .null)) }
+  } else {
+    pairs.append(wire + "=" + esc(val))
+  }
+  return pairs.joined(separator: "; ")
+}
+
+// The caller's cookie pieces with the named cookies removed: a cookie is one
+// ;-delimited piece, whatever its value holds.
+func cookieKeep(_ header: String, _ names: [String]) -> [String] {
+  var kept: [String] = []
+  for piece in header.split(separator: ";", omittingEmptySubsequences: false) {
+    let cookie = piece.trimmingCharacters(in: .whitespaces)
+    let name = cookie.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+      .first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    if !cookie.isEmpty && !names.contains(name) { kept.append(cookie) }
+  }
+  return kept
+}
+
+func prepareParamsUtil(_ ctx: Context) -> VMap {
+  let utility = ctx.utility!
+  var paramdefs: VList = VList()
+  if let argsMap = gp(ctx.point, "args").asMap, let pl = gp(argsMap, "params").asList {
+    paramdefs = pl
+  }
+
+  let prepared = VMap()
+  for pv in paramdefs.items {
+    guard let pdm = pv.asMap else { continue }
+    let pd = ParamDef(pdm)
+    let val = utility.param(ctx, pd)
+    if !isNil(val) && pd.name != "" { prepared.entries[pd.name] = val }
+  }
+  return prepared
+}
+
+func prepareQueryUtil(_ ctx: Context) -> VMap {
+  let reqmatch = ctx.reqmatch
+
+  var paramnames: [Value] = []
+  if let pl = gp(ctx.point, "params").asList { paramnames.append(contentsOf: pl.items) }
+  // A path parameter travels in the path. The generated config lists them as
+  // args.params, which prepareParams reads; params is the older list of names.
+  if let apl = gpath(ctx.point, "args", "params").asList {
+    for pd in apl.items {
+      paramnames.append(gp(pd, "name"))
+    }
+  }
+  // A header or cookie parameter travels in the headers, which prepareHeaders
+  // fills, and a field the point's body declares travels in the body, which
+  // prepareBody fills, unless a query parameter shares its name: then both
+  // are sent.
+  var declared: [Value] = []
+  if let dql = gpath(ctx.point, "args", "query").asList {
+    for qd in dql.items {
+      declared.append(gp(qd, "name"))
+    }
+  }
+  for located in [gpath(ctx.point, "args", "header"), gpath(ctx.point, "args", "cookie")] {
+    guard let defs = located.asList else { continue }
+    for hd in defs.items {
+      let name = gp(hd, "name")
+      if let s = name.asString, !containsStr(declared, s) {
+        paramnames.append(name)
+      }
+    }
+  }
+  for name in gp(ctx.point, "fields").asList?.items ?? [] {
+    if let s = name.asString, !containsStr(declared, s) {
+      paramnames.append(name)
+    }
+  }
+
+  // A query parameter travels under the name the definition gives it, its
+  // orig, which the model may have renamed for the caller.
+  var wire: [String: String] = [:]
+  if let aql = gpath(ctx.point, "args", "query").asList {
+    for qd in aql.items {
+      if let name = gp(qd, "name").asString, let orig = gp(qd, "orig").asString, !orig.isEmpty {
+        wire[name] = orig
+      }
+    }
+  }
+
+  let query = VMap()
+  for item in items(.map(reqmatch)) {
+    let key = item[0].asString ?? ""
+    let val = item[1]
+    if !isNil(val) && "$action" != key && !containsStr(paramnames, key) {
+      query.entries[wire[key] ?? key] = val
+    }
+  }
+
+  // A create or update passes its query arguments in its data, and the
+  // client's params option gives one the call does not.
+  for arg in callArgs(ctx, "query") where !containsStr(paramnames, arg.name) {
+    var val = arg.val
+    if isNil(val) && isNil(query.entries[arg.wire] ?? .noval) {
+      val = paramDefault(ctx, arg.name, arg.wire)
+    }
+    if !isNil(val) { query.entries[arg.wire] = val }
+  }
+  return query
+}
+
+private func containsStr(_ list: [Value], _ s: String) -> Bool {
+  return list.contains { $0.asString == s }
+}
+
+func prepareBodyUtil(_ ctx: Context) throws -> Value {
+  let op = ctx.op!
+  if op.input == "data" {
+    try liftSources(ctx)
+    if isRawRequest(ctx.point) { return try rawBodyOf(ctx, ctx.sources ?? VMap()) }
+    let body = ctx.utility!.transformRequest(ctx)
+    if let kind = gpath(ctx.point, "body", "kind").asString, kind == "form" || kind == "multipart" {
+      return try encodeBody(ctx, kind, body)
+    }
+    return body
+  }
+  if let fields = gp(ctx.point, "fields").asList, !fields.items.isEmpty {
+    return .map(matchBody(ctx, fields))
+  }
+  return .noval
+}
+
+// The encoded body, with its content type replacing any the headers carry: a
+// multipart boundary is the encoder's alone to choose.
+private func encodeBody(_ ctx: Context, _ kind: String, _ data: Value) throws -> Value {
+  guard let encode = ctx.utility?.codec[kind] as? Utility.BodyEncoder else {
+    throw ctx.makeError("body_codec_missing", "This SDK was generated without a \(kind) encoder.")
+  }
+
+  let encoded = try encode(ctx, data, ctx.sources ?? VMap())
+
+  if let headers = ctx.spec?.headers {
+    for k in headers.entries.keys where k.lowercased() == "content-type" {
+      _ = headers.entries.removeValue(forKey: k)
+    }
+    headers.entries["content-type"] = .string(encoded.media)
+  }
+
+  return encoded.body
+}
+
+// A list, load or remove routed to a method with a body sends the match
+// fields that body declares, never a path parameter, and never a header,
+// cookie or query argument the body does not also declare as a field.
+private func matchBody(_ ctx: Context, _ fields: VList) -> VMap {
+  var routed: [Value] = gp(ctx.point, "params").asList?.items ?? []
+  for pd in gpath(ctx.point, "args", "params").asList?.items ?? [] {
+    routed.append(gp(pd, "name"))
+  }
+  for kind in ["header", "cookie", "query"] {
+    for ad in gpath(ctx.point, "args", kind).asList?.items ?? [] where gp(ad, "field").asBool != true {
+      routed.append(gp(ad, "name"))
+    }
+  }
+
+  let body = VMap()
+  for field in fields.items {
+    guard let name = field.asString else { continue }
+    let val = gp(ctx.reqmatch, name)
+    if !isNil(val) && "$action" != name && !containsStr(routed, name) {
+      body.entries[name] = val
+    }
+  }
+  return body
+}
+
+// prepareAuth IS NOT HERE. It was, and it hardcoded
+//
+//   private let headerAuth = "authorization"
+//
+// WHERE THE CREDENTIAL GOES IS A FACT ABOUT THE API - header, query or
+// cookie, and under what name - and apidef resolves it into
+// main.kit.info.security. A template can only hold one answer, so an
+// apiKey-in-query API (joplin's `?token=`) got an Authorization header it
+// does not read and never got the query parameter it does.
+//
+// So `prepareAuthUtil` is GENERATED, into utility/PrepareAuth.swift beside
+// this file, by cmp/swift/PrepareAuth_swift.ts. Same module, same internal
+// symbol, so utility/Register.swift still binds it with
+// `u.prepareAuth = prepareAuthUtil` and nothing else moved. Declaring it
+// here as well would be an "invalid redeclaration" that fails the whole
+// SwiftPM target.
+//
+// The seven functions above and paramUtil below do not depend on the model,
+// so they stay templated, and so does the lookup it shares with makePoint.
+
+func paramUtil(_ ctx: Context, _ paramdef: ParamDef) -> Value {
+  let key = paramdef.name
+
+  let akey = paramAlias(ctx.point, key)
+  if let sp = ctx.spec, akey != "", isNil(gp(ctx.reqmatch, key)), isNil(gp(ctx.match, key)) {
+    sp.alias.entries[akey] = .string(key)
+  }
+
+  return paramValue(ctx, ctx.point, key)
+}
+
+// The name a point gives a parameter in the call, if it renames it.
+func paramAlias(_ point: VMap?, _ key: String) -> String {
+  if let alias = gp(point, "alias").asMap, let ak = gp(alias, key).asString {
+    return ak
+  }
+  return ""
+}
+
+// The value the call or its entity gives a point's parameter, under its name
+// or the point's alias for it, else the client's default for a declared one.
+func paramValue(_ ctx: Context, _ point: VMap?, _ key: String) -> Value {
+  let akey = paramAlias(point, key)
+
+  var val = gp(ctx.reqmatch, key)
+  if isNil(val) { val = gp(ctx.match, key) }
+  if isNil(val) && akey != "" { val = gp(ctx.reqmatch, akey) }
+  if isNil(val) { val = gp(ctx.reqdata, key) }
+  if isNil(val) { val = gp(ctx.data, key) }
+
+  if isNil(val) && akey != "" {
+    val = gp(ctx.reqdata, akey)
+    if isNil(val) { val = gp(ctx.data, akey) }
+  }
+
+  if isNil(val), let pl = gpath(point, "args", "params").asList,
+    let pd = pl.items.first(where: { gp($0, "name").asString == key }) {
+    val = paramDefault(ctx, key, gp(pd, "orig").asString)
+  }
+
+  return val
+}
+
+// The client's params option for a parameter, under the model's name for it,
+// else the API's.
+func paramDefault(_ ctx: Context, _ name: String, _ orig: String? = nil) -> Value {
+  let params = gp(ctx.options, "params")
+
+  var val = gp(params, name)
+  if isNil(val), let orig = orig, !orig.isEmpty { val = gp(params, orig) }
+
+  return val
+}
+
+// A model-names table beside the config it came from.
+private let modelNamesLock = NSLock()
+private var modelNamesLast: (config: VMap, names: [String: [String]])?
+
+private func valuesOf(_ v: Value) -> [Value] { v.asMap.map { Array($0.entries.values) } ?? [] }
+
+// The model's names for each name the API gives a path parameter, sorted,
+// from every point the config declares. Derived once per config.
+private func modelNames(_ config: VMap?) -> [String: [String]] {
+  modelNamesLock.lock()
+  defer { modelNamesLock.unlock() }
+  if let config = config, let last = modelNamesLast, last.config === config {
+    return last.names
+  }
+
+  var found: [String: Set<String>] = [:]
+  for entity in valuesOf(gp(config, "entity")) {
+    for op in valuesOf(gp(entity, "op")) {
+      for point in gp(op, "points").asList?.items ?? [] {
+        for pd in gpath(point, "args", "params").asList?.items ?? [] {
+          if let name = gp(pd, "name").asString, !name.isEmpty,
+            let orig = gp(pd, "orig").asString, !orig.isEmpty {
+            found[orig, default: []].insert(name)
+          }
+        }
+      }
+    }
+  }
+
+  let names = found.mapValues { $0.sorted() }
+  if let config = config {
+    modelNamesLast = (config, names)
+  }
+  return names
+}
+
+// The client's params option for a placeholder of a direct call's path, which
+// has no point to name its parameter: under the first model name the API's
+// name stands for, in sorted order, that the option holds, else the API's.
+private func directDefault(_ ctx: Context, _ name: String) -> Value {
+  for model in modelNames(ctx.config)[name] ?? [] {
+    let val = paramDefault(ctx, model)
+    if !isNil(val) { return val }
+  }
+  return paramDefault(ctx, name)
+}
+
+// A direct call's path parameters: the call's own, and the client's params
+// option for each other placeholder its path names.
+func directParams(_ ctx: Context, _ path: String, _ params: VMap?) -> VMap {
+  let out = VMap(params?.entries ?? [:])
+
+  for placeholder in pathPlaceholders(path) {
+    let name = String(placeholder.dropFirst().dropLast())
+    if isNil(out.entries[name] ?? .noval) {
+      let val = directDefault(ctx, name)
+      if !isNil(val) { out.entries[name] = val }
+    }
+  }
+
+  return out
+}

@@ -12,18 +12,21 @@ feature in its own directory (`<lang>/src/feature/<name>/AGENTS.md`).
 
 ## Project map
 
-**Targets** (9):
+**Targets** (12):
 
 | Target | Directory | Build guide |
 | --- | --- | --- |
+| `csharp` | `csharp/` | [`csharp/AGENTS.md`](./csharp/AGENTS.md) |
 | `go` | `go/` | [`go/AGENTS.md`](./go/AGENTS.md) |
 | `go-cli` | `go-cli/` — A CLI surface, not an SDK client library. | — |
 | `go-mcp` | `go-mcp/` — An MCP server surface for AI agents, not an SDK client library. | — |
+| `java` | `java/` | [`java/AGENTS.md`](./java/AGENTS.md) |
 | `lua` | `lua/` | [`lua/AGENTS.md`](./lua/AGENTS.md) |
 | `php` | `php/` | [`php/AGENTS.md`](./php/AGENTS.md) |
 | `postman` | `postman/` | — |
 | `py` | `py/` | [`py/AGENTS.md`](./py/AGENTS.md) |
 | `rb` | `rb/` | [`rb/AGENTS.md`](./rb/AGENTS.md) |
+| `swift` | `swift/` | [`swift/AGENTS.md`](./swift/AGENTS.md) |
 | `ts` | `ts/` | [`ts/AGENTS.md`](./ts/AGENTS.md) |
 
 **Features** (9): `debug`, `idempotency`, `metrics`, `paging`, `ratelimit`, `retry`, `secrets`, `test`, `timeout`.
@@ -36,7 +39,7 @@ target's guide documents where that target keeps its features.
 ## Generating and updating the SDK
 
 All generation is driven from the `.sdk/` directory. The generated language
-directories (`go/`, `go-cli/`, …) are **build output** — never edit them by
+directories (`csharp/`, `go/`, …) are **build output** — never edit them by
 hand; fix the model, a template, or a component and regenerate.
 
 ```bash

@@ -1,0 +1,559 @@
+// Codag SDK client.
+
+using Voxgig.Struct;
+
+using CodagSdk.Feature;
+
+namespace CodagSdk;
+
+public class CodagSDK
+{
+    // NOTE: type references in EXPRESSION position are `global::`-qualified
+    // throughout this class. Entity accessors are PascalCase methods declared
+    // on it (see MainEntity_csharp), so an entity named `utility` declares
+    // `Utility(...)` here and C# then resolves the simple name `Utility` in an
+    // expression to the METHOD, not the type: "'X.Utility(...)' is a method,
+    // which is not valid in the given context". Qualifying makes the class
+    // immune to that whatever the API names its entities. Type POSITIONS
+    // (field and return types) are unaffected and stay unqualified.
+
+    public string Mode = "live";
+    private Dictionary<string, object?> _options;
+    private readonly Utility _utility;
+    public List<BaseFeature> Features = new();
+    // Signs a redirect hop the transport follows; set by a signing feature.
+    public Func<Context, string, Dictionary<string, object?>, Dictionary<string, object?>>? Signer;
+    private readonly Context _rootctx;
+
+    // The active binary feature, set by its Init; named so no entity accessor can be.
+    internal IBinaryTransfers? _binary;
+
+    public CodagSDK(Dictionary<string, object?>? options = null)
+    {
+        _utility = new Utility();
+
+        // The process-wide config (sdkgen rung L2): read-only on the request
+        // path, so every client shares one rather than rebuilding it.
+        var config = global::CodagSdk.SdkConfig.SharedConfig();
+
+        _rootctx = _utility.MakeContext(new Dictionary<string, object?>
+        {
+            ["client"] = this,
+            ["utility"] = _utility,
+            ["config"] = config,
+            ["options"] = options,
+            ["shared"] = new Dictionary<string, object?>(),
+        }, null);
+
+        _options = _utility.MakeOptions(_rootctx);
+
+        if (Equals(global::Voxgig.Struct.StructUtils.GetPath(_options,
+            global::Voxgig.Struct.StructUtils.Jt("feature", "test", "active")), true))
+        {
+            Mode = "test";
+        }
+
+        _rootctx.Options = _options;
+
+        // Add features in the resolved order (MakeOptions puts an explicit
+        // list order first, else defaults to test-first). Ordering matters:
+        // the `test` feature installs the base mock transport and the features
+        // whose model declares `transport: 'wrap'` wrap whatever is
+        // current, so `test` must be added before them to sit at the base of
+        // the chain.
+        var featureOpts = global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(_options, "feature"))
+            ?? new Dictionary<string, object?>();
+        var featureOrder = global::Voxgig.Struct.StructUtils.GetPath(_options,
+            global::Voxgig.Struct.StructUtils.Jt("__derived__", "featureorder")) as List<object?>
+            ?? new List<object?>();
+        bool Active(string fname)
+        {
+            var fopts = global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(featureOpts, fname));
+            return fopts != null && fopts.TryGetValue("active", out var active) && active is bool ab && ab;
+        }
+        var extend = (global::Voxgig.Struct.StructUtils.GetProp(_options, "extend") as List<object?>)
+            ?.OfType<BaseFeature>().ToList() ?? new List<BaseFeature>();
+        var placed = new List<BaseFeature>();
+        foreach (var fnameObj in featureOrder)
+        {
+            var fname = fnameObj as string ?? "";
+            if (!Active(fname))
+            {
+                continue;
+            }
+            var gen = global::CodagSdk.SdkConfig.MakeFeature(fname);
+            // An active name with no generated class is legal when an
+            // extend-supplied instance carries that name (station's adopt
+            // path): the instance takes the slot the order gives its name.
+            var carried = gen.GetName() == fname ? null : extend.FirstOrDefault(f => f.GetName() == fname);
+            if (carried != null)
+            {
+                placed.Add(carried);
+                _utility.FeatureAdd(_rootctx, carried);
+                continue;
+            }
+            _utility.FeatureAdd(_rootctx, gen);
+        }
+
+        // An extend feature is active by its option, else by its own flag.
+        bool ExtActive(BaseFeature feat)
+        {
+            var fopts = global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(featureOpts, feat.GetName()));
+            return fopts != null && fopts.TryGetValue("active", out var fa) && fa is bool fab ? fab : feat.GetActive();
+        }
+        foreach (var feat in extend)
+        {
+            if (!placed.Any(p => ReferenceEquals(p, feat)) && ExtActive(feat))
+            {
+                _utility.FeatureAdd(_rootctx, feat);
+            }
+        }
+
+        // A signer wraps the base transport wherever it sits in the order: it
+        // inits after the last base feature and before every wrapping one.
+        var cfgfeature = global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(config, "feature"));
+        object? Role(BaseFeature feat) => global::Voxgig.Struct.StructUtils.GetProp(
+            global::Voxgig.Struct.StructUtils.GetProp(cfgfeature, feat.GetName()), "transport");
+        var rest = Features.Where(f => !"sign".Equals(Role(f))).ToList();
+        var at = rest.FindLastIndex(f => "base".Equals(Role(f))) + 1;
+        var signers = Features.Where(f => "sign".Equals(Role(f))).ToList();
+        foreach (var f in rest.Take(at).Concat(signers).Concat(rest.Skip(at)).ToList())
+        {
+            _utility.FeatureInit(_rootctx, f);
+        }
+
+        _utility.FeatureHook(_rootctx, "PostConstruct");
+    }
+
+    public Dictionary<string, object?> OptionsMap()
+    {
+        return global::Voxgig.Struct.StructUtils.Clone(_options) as Dictionary<string, object?>
+            ?? new Dictionary<string, object?>();
+    }
+
+    public Utility GetUtility()
+    {
+        return global::CodagSdk.Utility.Copy(_utility);
+    }
+
+    public Context GetRootCtx()
+    {
+        return _rootctx;
+    }
+
+    public Dictionary<string, object?> Prepare(Dictionary<string, object?>? fetchargs)
+    {
+        var utility = _utility;
+
+        fetchargs ??= new Dictionary<string, object?>();
+
+        var ctrl = global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "ctrl"))
+            ?? new Dictionary<string, object?>();
+
+        var ctx = utility.MakeContext(new Dictionary<string, object?>
+        {
+            ["opname"] = "prepare",
+            ["ctrl"] = ctrl,
+        }, _rootctx);
+
+        var options = _options;
+
+        var path = global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "path") as string ?? "";
+        var method = global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "method") as string ?? "";
+        if (method == "")
+        {
+            method = "GET";
+        }
+        method = method.ToUpperInvariant();
+
+        var allowMethod = global::Voxgig.Struct.StructUtils.GetPath(options, global::Voxgig.Struct.StructUtils.Jt("allow", "method"));
+        if (!global::CodagSdk.Helpers.Allowed(allowMethod, method))
+        {
+            throw ctx.MakeError("spec_method_allow",
+                "Method \"" + method + "\" not allowed by SDK option allow.method value: \"" +
+                (allowMethod as string ?? "") + "\"");
+        }
+
+        var pathParams = global::CodagSdk.Util.SdkUtility.DirectParams(ctx, path,
+            global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "params")));
+        var query = global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "query"))
+            ?? new Dictionary<string, object?>();
+
+        var headers = utility.PrepareHeaders(ctx);
+
+        var basev = global::Voxgig.Struct.StructUtils.GetProp(options, "base") as string ?? "";
+        var prefix = global::Voxgig.Struct.StructUtils.GetProp(options, "prefix") as string ?? "";
+        var suffix = global::Voxgig.Struct.StructUtils.GetProp(options, "suffix") as string ?? "";
+
+        ctx.Spec = new Spec(new Dictionary<string, object?>
+        {
+            ["base"] = basev,
+            ["prefix"] = prefix,
+            ["suffix"] = suffix,
+            ["path"] = path,
+            ["method"] = method,
+            ["params"] = pathParams,
+            ["query"] = query,
+            ["headers"] = headers,
+            ["body"] = global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "body"),
+            ["step"] = "start",
+        });
+
+        // Merge user-provided headers.
+        if (global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "headers") is Dictionary<string, object?> uhm)
+        {
+            foreach (var kv in uhm)
+            {
+                ctx.Spec.Headers[kv.Key] = kv.Value;
+            }
+        }
+
+        // A raw request has no point to declare its response type, so it asks
+        // for the JSON it reads: an API that negotiates on Accept otherwise
+        // answers in its own default format. A caller's own accept wins.
+        var hasAccept = false;
+        foreach (var key in ctx.Spec.Headers.Keys)
+        {
+            if (string.Equals(key, "accept", StringComparison.OrdinalIgnoreCase))
+            {
+                hasAccept = true;
+                break;
+            }
+        }
+        if (!hasAccept)
+        {
+            ctx.Spec.Headers["accept"] = "application/json";
+        }
+
+        utility.PrepareAuth(ctx);
+
+        return utility.MakeFetchDef(ctx);
+    }
+
+    // Raw endpoint access is operator-controllable, like every entity op.
+    // Blocking it means denying BOTH the 'direct' and 'graphql' tokens,
+    // since either one reaches the same endpoint.
+    public Dictionary<string, object?> Direct(Dictionary<string, object?>? fetchargs)
+    {
+        if (!OpAllowed("direct"))
+        {
+            return OpDenied("direct");
+        }
+
+        return RawRequest(fetchargs);
+    }
+
+    // Is this raw-access op permitted by the SDK's allow.op option?
+    private bool OpAllowed(string op)
+    {
+        return global::CodagSdk.Helpers.Allowed(
+            global::Voxgig.Struct.StructUtils.GetPath(_options, global::Voxgig.Struct.StructUtils.Jt("allow", "op")), op);
+    }
+
+    private Dictionary<string, object?> OpDenied(string op)
+    {
+        var allow = global::Voxgig.Struct.StructUtils.GetPath(_options, global::Voxgig.Struct.StructUtils.Jt("allow", "op"))
+            as string ?? "";
+        return new Dictionary<string, object?>
+        {
+            ["ok"] = false,
+            ["err"] = new Exception("CodagSDK: " + op +
+                ": operation not allowed by SDK option allow.op value: \"" +
+                allow + "\""),
+        };
+    }
+
+    // Ungated request path shared by Direct and Graphql, each of which
+    // checks its own allow.op token first. Private, rather than a flag on
+    // fetchargs: a caller-supplied marker would let anyone opt straight back
+    // out of the gate by passing it.
+    private Dictionary<string, object?> RawRequest(Dictionary<string, object?>? fetchargs)
+    {
+        var utility = _utility;
+
+        Dictionary<string, object?> fetchdef;
+        try
+        {
+            fetchdef = Prepare(fetchargs);
+        }
+        catch (Exception err)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = false,
+                ["err"] = CleanErr(_rootctx, err),
+            };
+        }
+
+        fetchargs ??= new Dictionary<string, object?>();
+
+        var ctrl = global::CodagSdk.Helpers.ToMapAny(global::Voxgig.Struct.StructUtils.GetProp(fetchargs, "ctrl"))
+            ?? new Dictionary<string, object?>();
+
+        var ctx = utility.MakeContext(new Dictionary<string, object?>
+        {
+            ["opname"] = "direct",
+            ["ctrl"] = ctrl,
+        }, _rootctx);
+
+        var url = fetchdef.TryGetValue("url", out var u) ? u as string ?? "" : "";
+
+        object? fetched;
+        try
+        {
+            fetched = utility.Fetcher(ctx, url, fetchdef);
+        }
+        catch (Exception fetchErr)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = false,
+                ["err"] = CleanErr(ctx, fetchErr),
+            };
+        }
+
+        if (fetched == null)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = false,
+                ["err"] = ctx.MakeError("direct_no_response", "response: undefined"),
+            };
+        }
+
+        if (fetched is Dictionary<string, object?> fm)
+        {
+            var status = global::CodagSdk.Helpers.ToInt(global::Voxgig.Struct.StructUtils.GetProp(fm, "status"));
+            var headers = global::Voxgig.Struct.StructUtils.GetProp(fm, "headers");
+
+            // No-body responses (204, 304) and explicit zero content-length
+            // must skip JSON parsing - calling json() on an empty body errors.
+            var contentLength = "";
+            if (headers is Dictionary<string, object?> hm &&
+                hm.TryGetValue("content-length", out var cl) && cl != null)
+            {
+                contentLength = global::Voxgig.Struct.StructUtils.Stringify(cl);
+            }
+            var noBody = status == 204 || status == 304 || contentLength == "0";
+
+            object? jsonData = null;
+            if (!noBody && global::Voxgig.Struct.StructUtils.GetProp(fm, "json") is Func<object?> jf)
+            {
+                // jf() returns null on parse error in our fetcher.
+                jsonData = jf();
+            }
+
+            Exception? bodyErr = null;
+            if (!noBody && global::Voxgig.Struct.StructUtils.GetProp(fm, "unreadable") is true)
+            {
+                var failed = status >= 200 && status < 300 ? null : ctx.MakeError("request_status",
+                    "request: " + status + ": " + global::Voxgig.Struct.StructUtils.GetProp(fm, "statusText"));
+                bodyErr = global::CodagSdk.Response.UnreadableBody(ctx, status, headers,
+                    global::Voxgig.Struct.StructUtils.GetProp(fm, "body"),
+                    fetchdef.TryGetValue("headers", out var sent) ? sent : null, failed);
+            }
+
+            var direct = new Dictionary<string, object?>
+            {
+                ["ok"] = bodyErr == null && status >= 200 && status < 300,
+                ["status"] = status,
+                ["headers"] = headers,
+                ["data"] = jsonData,
+            };
+            // Bytes are not text: decoding them would invent characters.
+            var text = noBody ? "" : global::Voxgig.Struct.StructUtils.GetProp(fm, "body");
+            if (text is string && !global::CodagSdk.Response.IsBinary(null,
+                global::CodagSdk.Response.HeaderValue(headers, "content-type")))
+            {
+                direct["text"] = text;
+            }
+            if (bodyErr != null)
+            {
+                direct["err"] = CleanErr(ctx, bodyErr);
+            }
+            return direct;
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["ok"] = false,
+            ["err"] = ctx.MakeError("direct_invalid", "invalid response type"),
+        };
+    }
+
+    // A raw request returns its error rather than passing it through MakeError.
+    private Exception CleanErr(Context ctx, Exception err)
+    {
+        return _utility.Clean(ctx, err) as Exception ?? err;
+    }
+
+    // Raw GraphQL access: the pressure valve that makes the generated
+    // surface's deliberate omissions (per-call selection sets, typed filter
+    // builders, batching, subscriptions) livable — the whole schema stays
+    // reachable.
+    //
+    // Thin wrapper over the same prepare/fetch path Direct uses, with the
+    // one thing raw Direct cannot do for GraphQL: a GraphQL failure rides
+    // HTTP 200 as a top-level `errors` array, so status alone would report a
+    // failed query as ok.
+    //
+    // NOTE: like Direct, this bypasses the feature pipeline: no feature
+    // hook runs on this path.
+    public Dictionary<string, object?> Graphql(string query,
+        Dictionary<string, object?>? variables = null,
+        Dictionary<string, object?>? ctrl = null)
+    {
+        if (!OpAllowed("graphql"))
+        {
+            return OpDenied("graphql");
+        }
+
+        var res = RawRequest(new Dictionary<string, object?>
+        {
+            ["method"] = "POST",
+            ["headers"] = new Dictionary<string, object?>
+            {
+                ["content-type"] = "application/json",
+            },
+            ["body"] = new Dictionary<string, object?>
+            {
+                ["query"] = query,
+                ["variables"] = variables ?? new Dictionary<string, object?>(),
+            },
+            ["ctrl"] = ctrl ?? new Dictionary<string, object?>(),
+        });
+
+        // Errors are read BEFORE any status check: a GraphQL parse or
+        // validation failure comes back as HTTP 400 carrying the standard
+        // { errors: [...] } body, and the raw path represents a non-2xx as
+        // ok:false with no err — so returning early on status would discard
+        // the server's own diagnostics, which are the only useful part of
+        // that response.
+        var errors = global::Voxgig.Struct.StructUtils.GetPath(res, global::Voxgig.Struct.StructUtils.Jt("data", "errors"))
+            as List<object?>;
+
+        if (null != errors && 0 < errors.Count)
+        {
+            var msg = global::Voxgig.Struct.StructUtils.GetProp(errors[0], "message") as string;
+            if (string.IsNullOrEmpty(msg))
+            {
+                msg = "graphql error";
+            }
+            res["ok"] = false;
+            res["err"] = new Exception("CodagSDK: graphql: " + msg);
+            res["graphql"] = errors;
+        }
+
+        return res;
+    }
+
+
+    // ActionEnvelope returns a ActionEnvelope entity bound to this client.
+    // Idiomatic usage: client.ActionEnvelope().List(null) or
+    // client.ActionEnvelope().Load(new() { ["id"] = ... }).
+    public CodagEntityBase ActionEnvelope(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.ActionEnvelopeEntity(this, entopts);
+    }
+
+    // Breakdown returns a Breakdown entity bound to this client.
+    // Idiomatic usage: client.Breakdown().List(null) or
+    // client.Breakdown().Load(new() { ["id"] = ... }).
+    public CodagEntityBase Breakdown(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.BreakdownEntity(this, entopts);
+    }
+
+    // Health returns a Health entity bound to this client.
+    // Idiomatic usage: client.Health().List(null) or
+    // client.Health().Load(new() { ["id"] = ... }).
+    public CodagEntityBase Health(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.HealthEntity(this, entopts);
+    }
+
+    // MetricsBatch returns a MetricsBatch entity bound to this client.
+    // Idiomatic usage: client.MetricsBatch().List(null) or
+    // client.MetricsBatch().Load(new() { ["id"] = ... }).
+    public CodagEntityBase MetricsBatch(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.MetricsBatchEntity(this, entopts);
+    }
+
+    // ModelPrice returns a ModelPrice entity bound to this client.
+    // Idiomatic usage: client.ModelPrice().List(null) or
+    // client.ModelPrice().Load(new() { ["id"] = ... }).
+    public CodagEntityBase ModelPrice(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.ModelPriceEntity(this, entopts);
+    }
+
+    // Reliability returns a Reliability entity bound to this client.
+    // Idiomatic usage: client.Reliability().List(null) or
+    // client.Reliability().Load(new() { ["id"] = ... }).
+    public CodagEntityBase Reliability(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.ReliabilityEntity(this, entopts);
+    }
+
+    // Report returns a Report entity bound to this client.
+    // Idiomatic usage: client.Report().List(null) or
+    // client.Report().Load(new() { ["id"] = ... }).
+    public CodagEntityBase Report(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.ReportEntity(this, entopts);
+    }
+
+    // Status returns a Status entity bound to this client.
+    // Idiomatic usage: client.Status().List(null) or
+    // client.Status().Load(new() { ["id"] = ... }).
+    public CodagEntityBase Status(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.StatusEntity(this, entopts);
+    }
+
+    // Timeseries returns a Timeseries entity bound to this client.
+    // Idiomatic usage: client.Timeseries().List(null) or
+    // client.Timeseries().Load(new() { ["id"] = ... }).
+    public CodagEntityBase Timeseries(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.TimeseriesEntity(this, entopts);
+    }
+
+    // UsageSummary returns a UsageSummary entity bound to this client.
+    // Idiomatic usage: client.UsageSummary().List(null) or
+    // client.UsageSummary().Load(new() { ["id"] = ... }).
+    public CodagEntityBase UsageSummary(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.UsageSummaryEntity(this, entopts);
+    }
+
+    // WorkspacePolicy returns a WorkspacePolicy entity bound to this client.
+    // Idiomatic usage: client.WorkspacePolicy().List(null) or
+    // client.WorkspacePolicy().Load(new() { ["id"] = ... }).
+    public CodagEntityBase WorkspacePolicy(Dictionary<string, object?>? entopts = null)
+    {
+        return new global::CodagSdk.Entity.WorkspacePolicyEntity(this, entopts);
+    }
+
+
+    public static CodagSDK TestSDK(Dictionary<string, object?>? testopts,
+        Dictionary<string, object?>? sdkopts)
+    {
+        sdkopts = global::Voxgig.Struct.StructUtils.Clone(sdkopts ?? new Dictionary<string, object?>())
+            as Dictionary<string, object?> ?? new Dictionary<string, object?>();
+
+        testopts = global::Voxgig.Struct.StructUtils.Clone(testopts ?? new Dictionary<string, object?>())
+            as Dictionary<string, object?> ?? new Dictionary<string, object?>();
+        testopts["active"] = true;
+
+        global::Voxgig.Struct.StructUtils.SetPath(sdkopts, global::Voxgig.Struct.StructUtils.Jt("feature", "test"), testopts);
+
+        var sdk = new CodagSDK(sdkopts)
+        {
+            Mode = "test",
+        };
+
+        return sdk;
+    }
+}

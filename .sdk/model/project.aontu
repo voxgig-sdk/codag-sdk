@@ -29,11 +29,13 @@
 # regenerated in full from the toolchain:
 #
 #   main: kit: copies: 'overwrite'
-# Build set (2026-12-13): TypeScript, Python, Go, PHP, Ruby and Lua, the Go
-# CLI and MCP server, Postman collections, the standard features (including
-# secrets) and a GitHub Pages documentation site. go-mcp serves list and load
-# over Codag's API; its write tools stay off, the default
-# (main: kit: target: 'go-mcp': tool: write: true would add them).
+# Build set (2026-12-13): TypeScript, Python, Go, PHP, Ruby, Lua, Java, C#
+# and Swift, the Go CLI and MCP server, Postman collections, the standard
+# features (including secrets) and a GitHub Pages documentation site. Zig is
+# left out until sdkgen #730: the client's status() method, for the status
+# entity, is shadowed by a local of the generated request code. go-mcp
+# serves list and load over Codag's API; its write tools stay off, the
+# default (main: kit: target: 'go-mcp': tool: write: true would add them).
 main: kit: doc: edition: 'github-pages': active: true
 # GitHub Pages is enabled for this repository, so generated documentation
 # may link the site.
@@ -64,6 +66,22 @@ main: kit: target: rb: publish: registry: package: 'voxgig-sdk-codag-sdk'
 # Regenerated in full: not listed in admin data/customized.csv.
 main: kit: copies: 'overwrite'
 # --- end cedar: copies
+# --- cedar: release version (written by cedar-regen.sh, do not hand-edit)
+# Per target, because sdkgen keys the version per target; identical across
+# them because cedar tags a repo at one version.
+main: kit: target: 'csharp': publish: version: '0.0.1'
+main: kit: target: 'go': publish: version: '0.0.1'
+main: kit: target: 'go-cli': publish: version: '0.0.1'
+main: kit: target: 'go-mcp': publish: version: '0.0.1'
+main: kit: target: 'java': publish: version: '0.0.1'
+main: kit: target: 'lua': publish: version: '0.0.1'
+main: kit: target: 'php': publish: version: '0.0.1'
+main: kit: target: 'py': publish: version: '0.0.1'
+main: kit: target: 'postman': publish: version: '0.0.1'
+main: kit: target: 'rb': publish: version: '0.0.1'
+main: kit: target: 'swift': publish: version: '0.0.1'
+main: kit: target: 'ts': publish: version: '0.0.1'
+# --- end cedar: release version
 # --- cedar: secrets active (written by cedar-regen.sh, do not hand-edit)
 main: kit: feature: secrets: active: true
 # --- end cedar: secrets active

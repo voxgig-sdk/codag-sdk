@@ -1,0 +1,1726 @@
+// Behavioural tests for the secrets feature (vendored @voxgig/sekreto) -
+// the java port of tm/ts/test/feature/secrets/Secrets.test.ts and
+// tm/go/test/feature/secrets/secrets_feature_test.go.
+//
+// The contract under test: the `apikey` OPTION keeps its exact old meaning
+// and always wins, because SecretsFeature places it FIRST in the provider
+// chain (a `memory` store named `options`) - explicit-beats-lookup falls
+// out of sekreto's first-hit rule rather than from special-case logic.
+// With the feature inactive nothing changes at all. With it active and the
+// option unset, the chain (memory, env, dotenv, a custom provider, a
+// vault) supplies the credential instead.
+//
+// This file lives in the test `feature/` container on purpose: `target
+// add` trims it, along with the feature source and the vendored library,
+// for a project whose model does not select `secrets`.
+//
+// WHY A LIVE CLIENT, NEVER FeatureHarness. FeatureHarness builds its
+// utility from client.getUtility(), which is Utility.copy() - a SNAPSHOT
+// of the function fields. A harness-based suite would therefore wrap a
+// fetcher the real client never consults, and every "nothing reached the
+// wire" assertion would hold vacuously, on a healthy SDK carrying no
+// secrets feature at all. An assertion that cannot fail pins no rule. So
+// every case here builds a LIVE client with a recording `system.fetch` and
+// counts what actually crossed the transport, and every fail-closed case
+// carries a CONTROL leg - the same construction with a WORKING provider,
+// which must reach that same transport exactly once - so that a zero means
+// REFUSED rather than UNWIRED.
+//
+// The chain is driven from `memory` stores rather than `env`, because java
+// cannot portably mutate its own environment: a memory store answers the
+// same way through the same first-hit rule, and the store this suite has
+// to tell apart from the options seat is named, not typed.
+
+package voxgig.codagsdk.sdktest.feature.secrets;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
+
+import voxgig.codagsdk.core.Config;
+import voxgig.codagsdk.core.Feature;
+import voxgig.codagsdk.core.Helpers;
+import voxgig.codagsdk.core.CodagSDK;
+import voxgig.codagsdk.core.SdkEntity;
+import voxgig.codagsdk.feature.SecretsFeature;
+import voxgig.codagsdk.feature.secrets.plugin.Definition;
+import voxgig.codagsdk.feature.secrets.sekreto.Provider;
+import voxgig.codagsdk.sdktest.RunnerSupport;
+
+@SuppressWarnings({"unchecked"})
+public class SecretsFeatureTest {
+
+  static final String BASE = "http://secrets.test/api";
+
+  // The header the credential travels in: the DEFAULT client's auth.name,
+  // lower-cased as prepareAuth sends it. Read from a default client because
+  // a test's `auth: null` leaves no name to read.
+  static final String CREDHEADER = credheader();
+
+  static String credheader() {
+    Object auth = RunnerSupport.atHome(
+        CodagSDK.testSDK(null, RunnerSupport.atPath(keyed(null))).optionsMap()).get("auth");
+    Object name = auth instanceof Map ? ((Map<String, Object>) auth).get("name") : null;
+    return name instanceof String && !"".equals(name)
+        ? ((String) name).toLowerCase(java.util.Locale.ROOT) : "authorization";
+  }
+
+  // The form prepareAuth writes, from the DEFAULT client's auth: under Basic
+  // the token is the key half of the encoded pair, and a prefix is
+  // space-joined.
+  static final Map<String, Object> CREDFORM = credform();
+
+  static Map<String, Object> credform() {
+    Object auth = RunnerSupport.atHome(
+        CodagSDK.testSDK(null, RunnerSupport.atPath(keyed(null))).optionsMap()).get("auth");
+    Map<String, Object> am = auth instanceof Map ? (Map<String, Object>) auth : Map.of();
+    Object prefix = am.get("prefix");
+    return Map.of("prefix", prefix instanceof String ? prefix : "",
+        "basic", Boolean.TRUE.equals(am.get("basic")));
+  }
+
+  // ------------------------------------------------------------------
+  // The recording transport: system.fetch for a LIVE client, scripting one
+  // status per API call (the last repeating) and a token endpoint for the
+  // exchange cases.
+
+  static final class Call {
+    final String url;
+    final String auth;
+    final boolean has;
+    final String values;
+    final String body;
+    final Object redirect;
+    final Object ctype;
+    final Object authz;
+
+    Call(String url, String auth, boolean has, String values, String body, Object redirect,
+        Object ctype, Object authz) {
+      this.url = url;
+      this.auth = auth;
+      this.has = has;
+      this.values = values;
+      this.body = body;
+      this.redirect = redirect;
+      this.ctype = ctype;
+      this.authz = authz;
+    }
+  }
+
+  static final class Wire implements BiFunction<String, Map<String, Object>, Object> {
+    final List<Call> calls = Collections.synchronizedList(new ArrayList<>());
+    List<Integer> apistatus = new ArrayList<>(List.of(200));
+    List<String> tokens = new ArrayList<>(List.of("ACCESS01", "ACCESS02", "ACCESS03"));
+    String tokenpath = "auth/token";
+    String respfield = "access_token";
+    int issued = 0;
+    int apicalls = 0;
+    // expires_in on each token, when set; past `tokenok` purchases the token
+    // endpoint answers 500.
+    Integer expires = null;
+    Integer tokenok = null;
+
+    @Override
+    public synchronized Object apply(String url, Map<String, Object> fetchdef) {
+      String auth = "";
+      boolean has = false;
+      List<String> values = new ArrayList<>();
+      Object headers = fetchdef == null ? null : fetchdef.get("headers");
+      Object ctype = null;
+      Object authz = null;
+      if (headers instanceof Map) {
+        Map<String, Object> hm = (Map<String, Object>) headers;
+        ctype = hm.get("content-type");
+        authz = hm.get("authorization");
+        if (hm.containsKey(CREDHEADER)) {
+          has = true;
+          Object v = hm.get(CREDHEADER);
+          auth = v instanceof String ? (String) v : "";
+        }
+        for (Object v : hm.values()) {
+          values.add(String.valueOf(v));
+        }
+      }
+      Object bodyRaw = fetchdef == null ? null : fetchdef.get("body");
+      calls.add(new Call(url, auth, has, String.join("\n", values),
+          bodyRaw instanceof String ? (String) bodyRaw : "",
+          fetchdef == null ? null : fetchdef.get("redirect"), ctype, authz));
+
+      if (url.endsWith("/" + tokenpath)) {
+        if (tokenok != null && tokenok <= issued) {
+          return response(500, new LinkedHashMap<>());
+        }
+        String token = tokens.get(Math.min(issued, tokens.size() - 1));
+        issued++;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put(respfield, token);
+        if (expires != null) {
+          payload.put("expires_in", expires);
+        }
+        return response(200, payload);
+      }
+
+      int status = apistatus.get(Math.min(apicalls, apistatus.size() - 1));
+      apicalls++;
+      Map<String, Object> payload = new LinkedHashMap<>();
+      payload.put("ok", status < 400);
+      return response(status, payload);
+    }
+
+    static Map<String, Object> response(int status, Map<String, Object> payload) {
+      final Object body = payload;
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("status", status);
+      out.put("statusText", "OK");
+      out.put("headers", new LinkedHashMap<String, Object>());
+      out.put("json", (Supplier<Object>) () -> body);
+      return out;
+    }
+
+    // The calls that did NOT go to the token endpoint.
+    List<Call> api() {
+      List<Call> out = new ArrayList<>();
+      synchronized (calls) {
+        for (Call c : calls) {
+          if (!c.url.endsWith("/" + tokenpath)) {
+            out.add(c);
+          }
+        }
+      }
+      return out;
+    }
+
+    List<Call> token() {
+      List<Call> out = new ArrayList<>();
+      synchronized (calls) {
+        for (Call c : calls) {
+          if (c.url.endsWith("/" + tokenpath)) {
+            out.add(c);
+          }
+        }
+      }
+      return out;
+    }
+
+    // What went out, for a failure message that names the leak rather than
+    // just its count.
+    String leak() {
+      List<String> out = new ArrayList<>();
+      for (Call c : api()) {
+        out.add(c.url + " auth=" + (c.has ? "\"" + c.auth + "\"" : "<absent>"));
+      }
+      return String.join(", ", out);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Support.
+
+  // The header value prepareAuth writes for a token.
+  static String credential(String token, String secret) {
+    String value = Boolean.TRUE.equals(CREDFORM.get("basic"))
+        ? Base64.getEncoder().encodeToString((token + ":" + secret).getBytes(StandardCharsets.UTF_8))
+        : token;
+    String prefix = (String) CREDFORM.get("prefix");
+    return "".equals(prefix) ? value : prefix + " " + value;
+  }
+
+  static void credentialIs(String header, String token) {
+    credentialIs(header, token, "");
+  }
+
+  static void credentialIs(String header, String token, String secret) {
+    assertEquals(credential(token, secret), header,
+        "expected the " + CREDHEADER + " header to carry " + token);
+  }
+
+  static Map<String, Object> map(Object... kv) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    for (int i = 0; i + 1 < kv.length; i += 2) {
+      out.put((String) kv[i], kv[i + 1]);
+    }
+    return out;
+  }
+
+  // A LIVE client wired to the recording transport, with raw access
+  // allowed. `allow.op` is named explicitly: a project that narrows the
+  // default set would otherwise turn the raw cases into a false RED (the
+  // control leg refused before it reached the transport), and the rule
+  // under test lives at the transport, downstream of the allow gate either
+  // way.
+  static CodagSDK liveClient(Wire wire, Map<String, Object> extra) {
+    Map<String, Object> opts = map(
+        "base", BASE,
+        "allow", map("op", "direct,graphql,load,list"),
+        "system", map("fetch", wire));
+    if (extra != null) {
+      opts.putAll(extra);
+    }
+    return withSecrets(opts, CodagSDK::new);
+  }
+
+  // Construct the client, and ADOPT the feature through the `extend` seam
+  // ONLY when the generated config did not already install it.
+  //
+  // When this SDK was generated with `secrets` model-ACTIVE the ordinary
+  // factory path builds the instance, and adding a second through extend
+  // would DOUBLE the feature: two transport wraps, two resolutions, and a
+  // token purchase the assertions cannot account for. When the model
+  // declares the feature but leaves it off, Config.makeFeature has no case
+  // for it and extend is the only way in - which is what keeps this suite
+  // meaningful in a tree that carries the source without switching it on.
+  // (The go donor's withSecrets, same guard, same reason.)
+  static CodagSDK withSecrets(Map<String, Object> opts,
+      java.util.function.Function<Map<String, Object>, CodagSDK> build) {
+    Map<String, Object> pinned = keyed(opts);
+    CodagSDK client = build.apply(RunnerSupport.atPath(pinned));
+    if (featureOf(client) != null) {
+      return client;
+    }
+    Map<String, Object> adopted = new LinkedHashMap<>(pinned);
+    adopted.put("extend", List.of(new SecretsFeature()));
+    return RunnerSupport.extendedClient(adopted, build);
+  }
+
+  // The secrets feature options: active, with the given provider chain.
+  static Map<String, Object> secretsOpts(List<Object> providers, Object... extra) {
+    Map<String, Object> fopts = map("active", true, "providers", providers);
+    for (int i = 0; i + 1 < extra.length; i += 2) {
+      fopts.put((String) extra[i], extra[i + 1]);
+    }
+    return map("feature", map("secrets", fopts));
+  }
+
+  // The live feature, dug back out of the client for assertions against
+  // its Sekreto instance and its resolved credential.
+  //
+  // A null here is a real failure to REPORT, never a reason to skip - a
+  // skipped fail-closed test is exactly the hole this suite exists to
+  // close. withSecrets below has already tried both ways in.
+  static SecretsFeature featureOf(CodagSDK client) {
+    for (Feature f : client.features) {
+      if (f instanceof SecretsFeature) {
+        return (SecretsFeature) f;
+      }
+    }
+    return null;
+  }
+
+  static SecretsFeature requireFeature(CodagSDK client) {
+    SecretsFeature f = featureOf(client);
+    assertNotNull(f, "the secrets feature is not installed on this client:"
+        + " neither the generated config nor the `extend` seam produced one"
+        + " (options.extend is dropped when the optspec does not declare it)");
+    return f;
+  }
+
+  // driveEntityOpUntil performs real entity operations - the path that
+  // runs the whole pipeline - until `stop` reports the observable state a
+  // test is waiting for. Each op's own outcome is irrelevant (no seeded
+  // data, a scripted response); an op the API does not define fails BEFORE
+  // the transport, which is why several may need driving. Entity
+  // accessors are found by SHAPE rather than by name, because this file is
+  // a TEMPLATE and no project's entity names are known here.
+  static void driveEntityOpUntil(CodagSDK client, String what, BooleanSupplier stop) {
+    for (Method m : client.getClass().getMethods()) {
+      if (!SdkEntity.class.isAssignableFrom(m.getReturnType())) {
+        continue;
+      }
+      if (1 != m.getParameterCount() || !Map.class.isAssignableFrom(m.getParameterTypes()[0])) {
+        continue;
+      }
+
+      SdkEntity ent;
+      try {
+        ent = (SdkEntity) m.invoke(client, (Object) null);
+      }
+      catch (ReflectiveOperationException e) {
+        continue;
+      }
+      if (ent == null) {
+        continue;
+      }
+
+      for (int op = 0; op < 2; op++) {
+        try {
+          if (0 == op) {
+            ent.list(null, null);
+          }
+          else {
+            ent.load(map("id", "x"), null);
+          }
+        }
+        catch (RuntimeException err) {
+          lasterr.set(err);
+        }
+
+        if (stop.getAsBoolean()) {
+          return;
+        }
+      }
+    }
+
+    fail("no entity operation " + what + " - nothing to assert on");
+  }
+
+  // The last error an entity op raised, for the fail-closed cases that
+  // assert on the PROVIDER'S OWN message.
+  static final ThreadLocal<RuntimeException> lasterr = new ThreadLocal<>();
+
+  static void driveEntityOp(CodagSDK client, Wire wire) {
+    int before = wire.api().size();
+    driveEntityOpUntil(client, "reached the transport", () -> before < wire.api().size());
+  }
+
+  // A sekreto Provider built in code: the interface is two methods, and a
+  // null lookup is a MISS.
+  static final class TestProvider implements Provider {
+    final java.util.function.Function<String, String> fn;
+    final List<String> asked = Collections.synchronizedList(new ArrayList<>());
+
+    TestProvider(java.util.function.Function<String, String> fn) {
+      this.fn = fn;
+    }
+
+    @Override
+    public String lookup(String name) {
+      asked.add(name);
+      return fn.apply(name);
+    }
+
+    @Override
+    public String describe() {
+      return "custom:test";
+    }
+  }
+
+  static final String BROKENMSG = "vault unreachable";
+
+  static Provider brokenProvider() {
+    return new TestProvider((name) -> {
+      throw new IllegalStateException(BROKENMSG);
+    });
+  }
+
+  static Provider workingProvider(String value) {
+    return new TestProvider((name) -> "apikey".equals(name) ? value : null);
+  }
+
+  static Map<String, Object> memoryStore(String name, String key, String value) {
+    return map("kind", "memory", "name", name, "values", map(key, value));
+  }
+
+  // Read from the config, never from a probe: an SDK whose config declares no
+  // auth places no credential, and these tests assert on the one it places.
+  // The auth-off test asserts it places none.
+  @BeforeEach
+  public void placesCredential(TestInfo test) {
+    if (test.getTestMethod().map(m -> m.getName().startsWith("authOff_")).orElse(false)) {
+      return;
+    }
+    Map<String, Object> options =
+        RunnerSupport.atHome(Helpers.toMapAny(Config.sharedConfig().get("options")));
+    Assumptions.assumeTrue(null != options && options.containsKey("auth"),
+        "this SDK's config declares no auth, so it places no credential");
+    Assumptions.assumeTrue(null != RunnerSupport.keyed(null), RunnerSupport.UNKEYED);
+  }
+
+  // Where the API's scheme signs, each client is pinned to one placing a key.
+  static Map<String, Object> keyed(Map<String, Object> opts) {
+    Map<String, Object> pinned = RunnerSupport.keyed(opts);
+    return null == pinned ? opts : pinned;
+  }
+
+  // ------------------------------------------------------------------
+  // The feature-inactive baseline: bit-identical behaviour.
+
+  @Test
+  public void inactive_apikeyOptionBehavesExactlyAsBefore() {
+    CodagSDK client = CodagSDK.testSDK(null, RunnerSupport.atPath(keyed(map(
+        "apikey", "OPTKEY01",
+        "feature", map("secrets", map("active", false))))));
+
+    Map<String, Object> fetchdef = client.prepare(map("path", "/"));
+    Map<String, Object> headers = (Map<String, Object>) fetchdef.get("headers");
+    credentialIs((String) headers.get(CREDHEADER), "OPTKEY01");
+
+    assertNull(featureOf(client),
+        "the feature is switched off: it must not be installed");
+  }
+
+  @Test
+  public void inactive_noApikeyMeansNoCredentialHeader() {
+    CodagSDK client = CodagSDK.testSDK(null, RunnerSupport.atPath(keyed(map(
+        "feature", map("secrets", map("active", false))))));
+
+    Map<String, Object> fetchdef = client.prepare(map("path", "/"));
+    Map<String, Object> headers = (Map<String, Object>) fetchdef.get("headers");
+    assertFalse(headers.containsKey(CREDHEADER),
+        "unexpected " + CREDHEADER + " header: " + headers.get(CREDHEADER));
+  }
+
+  // ------------------------------------------------------------------
+  // Active: the provider chain, driven through real entity operations.
+
+  @Test
+  public void active_apikeyOptionStillWinsOverTheChain() {
+    Wire wire = new Wire();
+    Map<String, Object> opts = secretsOpts(
+        List.of(memoryStore("envlike", "APIKEY", "CHAINKEY01")));
+    opts.put("apikey", "OPTKEY01");
+    CodagSDK client = liveClient(wire, opts);
+
+    driveEntityOp(client, wire);
+    credentialIs(wire.api().get(0).auth, "OPTKEY01");
+
+    // The explicit option is a real store, not a special case: a directed
+    // read names it like any other.
+    assertEquals("OPTKEY01",
+        requireFeature(client).sekreto().getfrom("options", "apikey"),
+        "the explicit apikey must be a real `options` store in the chain");
+  }
+
+  @Test
+  public void active_omittedApikeyDefersToTheChainAtTheTransportSeam() {
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(memoryStore("envlike", "APIKEY", "CHAINKEY02"))));
+
+    // Before any op, nothing has been resolved.
+    assertEquals("", RunnerSupport.atHome(client.optionsMap()).get("apikey"),
+        "the apikey resolved before any operation");
+
+    driveEntityOp(client, wire);
+
+    // Resolution happens AT THE TRANSPORT - the one seam every wire path
+    // crosses - so the credential is ON THE WIRE, not merely resolved.
+    // java holds it in FEATURE STATE and injects it there; the shared
+    // options map is never mutated (it stays raced-read-safe for every
+    // concurrent operation), so the state assertion reads the feature.
+    credentialIs(wire.api().get(0).auth, "CHAINKEY02");
+    assertEquals("CHAINKEY02", requireFeature(client).credential());
+    assertEquals("", RunnerSupport.atHome(client.optionsMap()).get("apikey"),
+        "the shared options map must stay unwritten");
+  }
+
+  @Test
+  public void active_aResolvedKeyIsPlacedAsPrepareAuthPlacesItTheSecretKept() {
+    Wire wire = new Wire();
+    Map<String, Object> opts = secretsOpts(List.of(memoryStore("envlike", "APIKEY", "ENVKEY04")));
+    opts.put("secret", "PASS01");
+    CodagSDK client = liveClient(wire, opts);
+
+    driveEntityOp(client, wire);
+    credentialIs(wire.api().get(0).auth, "ENVKEY04", "PASS01");
+  }
+
+  @Test
+  public void active_customProviderObjectsAreAcceptedVerbatim() {
+    Wire wire = new Wire();
+    TestProvider provider = new TestProvider(
+        (name) -> "apikey".equals(name) ? "CUSTOM01" : null);
+    CodagSDK client = liveClient(wire, secretsOpts(List.of(provider)));
+
+    driveEntityOp(client, wire);
+    credentialIs(wire.api().get(0).auth, "CUSTOM01");
+    assertTrue(0 < provider.asked.size() && "apikey".equals(provider.asked.get(0)),
+        "the custom provider was asked " + provider.asked + ", want [apikey ...]");
+  }
+
+  @Test
+  public void active_aMissEverywhereLeavesTheHeaderOff() {
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(memoryStore("envlike", "SOMETHINGELSE", "x"))));
+
+    driveEntityOp(client, wire);
+    Call call = wire.api().get(0);
+    assertFalse(call.has,
+        "a chain MISS must fall through to an unauthenticated request,"
+        + " got header \"" + call.auth + "\"");
+  }
+
+  // ------------------------------------------------------------------
+  // FAIL CLOSED. sekreto's miss-vs-error invariant: a MISS falls through
+  // to the next provider, an ERROR does not. A broken vault must never
+  // degrade into an unauthenticated request.
+  //
+  // Each case proves its own counter FIRST, with the same construction and
+  // a WORKING provider: one request must reach the recording transport
+  // carrying the resolved credential. Only then does a zero from the
+  // broken provider mean REFUSED rather than UNWIRED. And the failure is
+  // matched on the PROVIDER'S OWN message, so an unrelated failure (a
+  // missing route, a blocked op) cannot stand in for fail-closed.
+
+  @Test
+  public void active_aProviderErrorFailsTheEntityOpAndNothingReachesTheWire() {
+    // CONTROL FIRST, so the zero below is known to be observable at all.
+    Wire control = new Wire();
+    CodagSDK ok = liveClient(control,
+        secretsOpts(List.of(workingProvider("RAWKEY01"))));
+    driveEntityOp(ok, control);
+    assertEquals(1, control.api().size(),
+        "the control request never reached system.fetch, so this test cannot"
+        + " observe a request going out at all");
+    credentialIs(control.api().get(0).auth, "RAWKEY01");
+
+    // THE RULE.
+    Wire wire = new Wire();
+    TestProvider broken = (TestProvider) brokenProvider();
+    CodagSDK client = liveClient(wire, secretsOpts(List.of(broken)));
+
+    lasterr.set(null);
+    driveEntityOpUntil(client, "consulted the chain", () -> 0 < broken.asked.size());
+
+    assertEquals(0, wire.api().size(),
+        "a request must not go out unauthenticated because a provider broke,"
+        + " but one reached the transport: " + wire.leak());
+
+    RuntimeException err = lasterr.get();
+    assertNotNull(err, "the entity op must fail when the chain breaks");
+    assertTrue(String.valueOf(err.getMessage()).contains(BROKENMSG),
+        "the failure must carry the provider's own message (" + BROKENMSG
+        + "), got: " + err.getMessage());
+  }
+
+  @Test
+  public void active_aProviderErrorFailsDirectRatherThanSending() {
+    // CONTROL FIRST.
+    Wire control = new Wire();
+    Map<String, Object> res = liveClient(control,
+        secretsOpts(List.of(workingProvider("RAWKEY01"))))
+        .direct(map("path", "/thing"));
+    assertTrue(Boolean.TRUE.equals(res.get("ok")),
+        "the control request failed: " + res.get("err"));
+    assertEquals(1, control.api().size(),
+        "the control request never reached system.fetch, so this test cannot"
+        + " observe a request going out at all");
+    credentialIs(control.api().get(0).auth, "RAWKEY01");
+
+    // THE RULE. direct() runs NO feature hook at all: if resolution lived
+    // only in a PreSpec hook this would send an unauthenticated request
+    // and never notice.
+    Wire wire = new Wire();
+    Map<String, Object> out = liveClient(wire, secretsOpts(List.of(brokenProvider())))
+        .direct(map("path", "/thing"));
+
+    assertEquals(0, wire.api().size(),
+        "a request must not go out unauthenticated because a provider broke,"
+        + " but one reached the transport: " + wire.leak());
+    assertFalse(Boolean.TRUE.equals(out.get("ok")),
+        "a broken chain must refuse the raw path fail-closed");
+    assertTrue(String.valueOf(errMessage(out)).contains(BROKENMSG),
+        "the refusal must carry the provider's own message (" + BROKENMSG
+        + "), got: " + errMessage(out));
+  }
+
+  @Test
+  public void active_aProviderErrorFailsGraphqlRatherThanSending() {
+    // CONTROL FIRST.
+    Wire control = new Wire();
+    Map<String, Object> res = liveClient(control,
+        secretsOpts(List.of(workingProvider("RAWKEY01"))))
+        .graphql("{ thing }", null, null);
+    assertTrue(Boolean.TRUE.equals(res.get("ok")),
+        "the control request failed: " + res.get("err"));
+    assertEquals(1, control.api().size(),
+        "the control request never reached system.fetch, so this test cannot"
+        + " observe a request going out at all");
+    credentialIs(control.api().get(0).auth, "RAWKEY01");
+
+    // THE RULE.
+    Wire wire = new Wire();
+    Map<String, Object> out = liveClient(wire, secretsOpts(List.of(brokenProvider())))
+        .graphql("{ thing }", null, null);
+
+    assertEquals(0, wire.api().size(),
+        "a graphql request must not go out unauthenticated,"
+        + " but one reached the transport: " + wire.leak());
+    assertFalse(Boolean.TRUE.equals(out.get("ok")),
+        "a broken chain must refuse graphql fail-closed");
+    assertTrue(String.valueOf(errMessage(out)).contains(BROKENMSG),
+        "the refusal must carry the provider's own message (" + BROKENMSG
+        + "), got: " + errMessage(out));
+  }
+
+  // ------------------------------------------------------------------
+  // FAIL CLOSED ON A CONSTRUCTION FAILURE. The chain a project configures
+  // can be wrong before a single lookup happens: a provider kind that does
+  // not exist, or one whose plugin group the model did not select, and
+  // sekreto's constructor refuses it. java's init() cannot fail the client
+  // construction the way ts's throwing init does, so it HOLDS that error
+  // and the transport gate refuses to send.
+  //
+  // That gate is worth exactly as much as the seam it lives behind: an
+  // init() that returns early on the construction failure never installs
+  // the wrapper, and a misconfigured chain then sends ordinary
+  // UNAUTHENTICATED requests while the held error is read by nothing. The
+  // three cases below are the three wire paths - the entity pipeline,
+  // direct() and graphql() - each with its own CONTROL leg, so a zero
+  // means REFUSED and not UNWIRED.
+
+  // A provider kind sekreto has never heard of: its constructor throws
+  // before this feature has a Sekreto at all.
+  static final String UNKNOWNKIND = "unknown provider kind: nosuchkind";
+
+  static List<Object> misconfiguredChain() {
+    return List.of(map("kind", "nosuchkind", "name", "broken"));
+  }
+
+  static boolean saysUnknownKind(Object err) {
+    String msg = err instanceof Throwable
+        ? String.valueOf(((Throwable) err).getMessage()) : String.valueOf(err);
+    return msg.contains(UNKNOWNKIND);
+  }
+
+  @Test
+  public void active_aConstructionFailureFailsTheEntityOpAndNothingReachesTheWire() {
+    // CONTROL FIRST, so the zero below is known to be observable at all.
+    Wire control = new Wire();
+    CodagSDK ok = liveClient(control,
+        secretsOpts(List.of(workingProvider("INITKEY01"))));
+    driveEntityOp(ok, control);
+    assertEquals(1, control.api().size(),
+        "the control request never reached system.fetch, so this test cannot"
+        + " observe a request going out at all");
+    credentialIs(control.api().get(0).auth, "INITKEY01");
+
+    // THE RULE.
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(misconfiguredChain()));
+
+    // The feature must still be INSTALLED: a construction failure that
+    // silently uninstalls the feature is the same fail-open by another
+    // route, and nothing downstream would be gating anything.
+    requireFeature(client);
+
+    lasterr.set(null);
+    // Stop on EITHER outcome - the refusal we want, or a request going out,
+    // which is the failure this test exists to catch. Stopping only on the
+    // refusal would report "nothing to assert on" for the leak.
+    driveEntityOpUntil(client, "refused the operation or sent one",
+        () -> 0 < wire.api().size() || saysUnknownKind(lasterr.get()));
+
+    assertEquals(0, wire.api().size(),
+        "a misconfigured chain sent an UNAUTHENTICATED request: " + wire.leak());
+
+    RuntimeException err = lasterr.get();
+    assertNotNull(err, "the entity op must fail when the chain cannot be built");
+    assertTrue(saysUnknownKind(err),
+        "the refusal must carry sekreto's own message (" + UNKNOWNKIND
+        + "), got: " + err.getMessage());
+  }
+
+  @Test
+  public void active_aConstructionFailureFailsDirectRatherThanSending() {
+    // CONTROL FIRST.
+    Wire control = new Wire();
+    Map<String, Object> res = liveClient(control,
+        secretsOpts(List.of(workingProvider("INITKEY01"))))
+        .direct(map("path", "/thing"));
+    assertTrue(Boolean.TRUE.equals(res.get("ok")),
+        "the control request failed: " + res.get("err"));
+    assertEquals(1, control.api().size(),
+        "the control request never reached system.fetch, so this test cannot"
+        + " observe a request going out at all");
+    credentialIs(control.api().get(0).auth, "INITKEY01");
+
+    // THE RULE. direct() runs no feature hook at all, so the ONLY thing
+    // that can refuse it is the transport wrapper - the one init() skips
+    // when it returns early on the construction failure.
+    Wire wire = new Wire();
+    Map<String, Object> out = liveClient(wire, secretsOpts(misconfiguredChain()))
+        .direct(map("path", "/thing"));
+
+    assertEquals(0, wire.api().size(),
+        "a misconfigured chain sent an UNAUTHENTICATED direct request: " + wire.leak());
+    assertFalse(Boolean.TRUE.equals(out.get("ok")),
+        "a chain that could not be built must refuse the raw path fail-closed");
+    assertTrue(saysUnknownKind(out.get("err")),
+        "the refusal must carry sekreto's own message (" + UNKNOWNKIND
+        + "), got: " + errMessage(out));
+  }
+
+  @Test
+  public void active_aConstructionFailureFailsGraphqlRatherThanSending() {
+    // CONTROL FIRST.
+    Wire control = new Wire();
+    Map<String, Object> res = liveClient(control,
+        secretsOpts(List.of(workingProvider("INITKEY01"))))
+        .graphql("{ thing }", null, null);
+    assertTrue(Boolean.TRUE.equals(res.get("ok")),
+        "the control request failed: " + res.get("err"));
+    assertEquals(1, control.api().size(),
+        "the control request never reached system.fetch, so this test cannot"
+        + " observe a request going out at all");
+    credentialIs(control.api().get(0).auth, "INITKEY01");
+
+    // THE RULE.
+    Wire wire = new Wire();
+    Map<String, Object> out = liveClient(wire, secretsOpts(misconfiguredChain()))
+        .graphql("{ thing }", null, null);
+
+    assertEquals(0, wire.api().size(),
+        "a misconfigured chain sent an UNAUTHENTICATED graphql request: " + wire.leak());
+    assertFalse(Boolean.TRUE.equals(out.get("ok")),
+        "a chain that could not be built must refuse graphql fail-closed");
+    assertTrue(saysUnknownKind(out.get("err")),
+        "the refusal must carry sekreto's own message (" + UNKNOWNKIND
+        + "), got: " + errMessage(out));
+  }
+
+  static String errMessage(Map<String, Object> res) {
+    Object err = res.get("err");
+    if (err instanceof Throwable) {
+      return String.valueOf(((Throwable) err).getMessage());
+    }
+    return String.valueOf(err);
+  }
+
+  // A failed resolution is never cached: holding it would mean a transient
+  // vault outage poisoned the client permanently, every later operation
+  // failing with the original error long after the vault recovered.
+  @Test
+  public void active_aProviderRecoversAfterATransientFailure() {
+    final int[] calls = {0};
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(new TestProvider((name) -> {
+          calls[0]++;
+          if (1 == calls[0]) {
+            throw new IllegalStateException(BROKENMSG);
+          }
+          return "RECOVERED01";
+        }))));
+
+    driveEntityOpUntil(client, "consulted the chain", () -> 0 < calls[0]);
+    assertEquals(0, wire.api().size(), "the first op must not reach the wire");
+
+    driveEntityOp(client, wire);
+    credentialIs(wire.api().get(0).auth, "RECOVERED01");
+  }
+
+  // `cache: false` is documented as "every resolve asks the chain again".
+  @Test
+  public void active_cacheFalseAsksTheChainOnEveryRequest() {
+    final int[] calls = {0};
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(new TestProvider((name) -> {
+          calls[0]++;
+          return "KEY" + calls[0];
+        })),
+        "cache", false));
+
+    client.direct(map("path", "/one"));
+    client.direct(map("path", "/two"));
+
+    assertTrue(1 < calls[0],
+        "the chain was asked once and cached, despite cache: false");
+  }
+
+  // With `cache: false`, a provider that answered once and then reports a
+  // MISS (a revoked secret) must RETRACT the credential: the wire must
+  // stop carrying it.
+  @Test
+  public void active_anUncachedMissRetractsTheCredential() {
+    final boolean[] have = {true};
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(new TestProvider((name) -> have[0] ? "REVOCABLE01" : null)),
+        "cache", false));
+
+    client.direct(map("path", "/one"));
+    credentialIs(wire.api().get(0).auth, "REVOCABLE01");
+
+    have[0] = false;
+    client.direct(map("path", "/two"));
+
+    Call last = wire.api().get(wire.api().size() - 1);
+    assertFalse(last.has && !"".equals(last.auth),
+        "after the chain reports a miss the retracted credential must not go out;"
+        + " the wire saw \"" + last.auth + "\"");
+  }
+
+  // A MISS IS NOT A CACHEABLE ANSWER - sekreto's own rule, which this
+  // feature used to override from the layer above.
+  //
+  // DEFAULT caching here, which is the whole point: `cache: true` is about
+  // holding a HIT, and keeping the settled resolution after a miss meant
+  // the chain was never asked again for the life of the client. A secret
+  // provisioned after startup (a mounted file, a vault policy granted a
+  // minute late) was invisible forever, and the only workaround was giving
+  // up hit caching entirely.
+  @Test
+  public void active_aCachedMissIsReasked() {
+    final boolean[] present = {false};
+    final int[] calls = {0};
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(new TestProvider((name) -> {
+          calls[0]++;
+          return present[0] ? "LATEKEY01" : null;
+        }))));
+
+    client.direct(map("path", "/one"));
+    Call first = wire.api().get(0);
+    assertFalse(first.has && !"".equals(first.auth),
+        "the chain has nothing yet, so no credential should go out");
+
+    int asked = calls[0];
+    assertTrue(0 < asked);
+
+    // The secret is provisioned while the client is live.
+    present[0] = true;
+    client.direct(map("path", "/two"));
+
+    credentialIs(wire.api().get(wire.api().size() - 1).auth, "LATEKEY01");
+    assertTrue(asked < calls[0],
+        "the MISS was cached: a secret that appears later can never be picked up");
+  }
+
+  // The other half of the same rule: a HIT is still cached by default, so
+  // the fix above must not turn every request into a chain walk.
+  @Test
+  public void active_aCachedHitIsKept() {
+    final int[] calls = {0};
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(new TestProvider((name) -> {
+          calls[0]++;
+          return "STABLEKEY01";
+        }))));
+
+    client.direct(map("path", "/one"));
+    client.direct(map("path", "/two"));
+
+    assertEquals(1, calls[0],
+        "a hit must be cached under the default cache: true");
+  }
+
+  // `auth: null` - the documented way to disable auth outright, which
+  // prepareAuth honours before it ever reads the apikey.
+  //
+  // This needs an explicit guard because struct nearly removed it in
+  // silence: with a stored null read as "no value", the optspec default
+  // fires and the suppression becomes "use default auth" - transmitting a
+  // credential the caller explicitly asked not to send. makeOptions
+  // captures suppliedness BEFORE validate and restores the null after it.
+  @Test
+  public void active_authNullSuppressesTheCredentialChainOrNoChain() {
+    Wire wire = new Wire();
+    Map<String, Object> opts = secretsOpts(
+        List.of(memoryStore("envlike", "APIKEY", "CHAINKEY03")));
+    opts.put("apikey", "OPTKEY01");
+    opts.put("auth", null);
+    CodagSDK client = liveClient(wire, opts);
+
+    client.direct(map("path", "/thing"));
+
+    Call call = wire.api().get(0);
+    assertFalse(call.has,
+        "auth null must suppress the credential, got header \"" + call.auth + "\"");
+
+    // The suppression survives option validation rather than being
+    // replaced by the optspec's default auth map.
+    Map<String, Object> optsmap = RunnerSupport.atHome(client.optionsMap());
+    assertTrue(optsmap.containsKey("auth"), "options.auth must stay PRESENT");
+    assertNull(optsmap.get("auth"), "options.auth must stay a present NULL");
+  }
+
+  @Test
+  public void active_secretNameIsConfigurable() {
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(memoryStore("envlike", "API_TOKEN", "TOKKEY01")),
+        "name", "api.token"));
+
+    client.direct(map("path", "/thing"));
+    credentialIs(wire.api().get(0).auth, "TOKKEY01");
+  }
+
+  @Test
+  public void active_sekretoIsLiveForArbitrarySecretsAndRedaction() {
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(map("kind", "memory", "values", map("DB_PASSWORD", "dbpass01")))));
+
+    SecretsFeature f = requireFeature(client);
+    assertEquals("dbpass01", f.sekreto().get("db.password"));
+    assertEquals("the password is [redacted], keep it safe",
+        f.sekreto().redact("the password is dbpass01, keep it safe"));
+  }
+
+  // THE PROVIDER VOCABULARY IS NON-EMPTY.
+  //
+  // Upstream sekreto retired its self-registration registry: a kind not
+  // passed in the `plugins` option is UNKNOWN to that Sekreto. So the
+  // model's choice of plugin groups IS this SDK's provider vocabulary, and
+  // the wiring that carries it - Config.featurePlugins, emitted from the
+  // model's per-target `def` map - has exactly one observable failure:
+  // every kind refused at runtime while every test that uses only built-in
+  // kinds stays green.
+  //
+  // Conditional on the group being SELECTED, because this file ships to
+  // projects that take the feature without the `vault` group. The probe is
+  // Config's own declaration list rather than the class file's presence:
+  // for a flat-container target the plugin sources are copied whether or
+  // not a group is on, so a file on disk is not evidence that the model
+  // asked for its kind.
+  //
+  // Not circular. featurePlugins saying `hashicorp` is DECLARED is the
+  // precondition; what is asserted is that a chain NAMING that kind
+  // actually builds - which is the failure this exists for: the
+  // definitions generated but never threaded into Sekreto's `plugins`
+  // option, so the SDK carries every plugin its model selected and refuses
+  // every one of their kinds at runtime, while every test using only
+  // built-in kinds stays green.
+  @Test
+  public void active_aSelectedPluginKindIsInTheSdkVocabulary() {
+    boolean declared = false;
+    for (Object d : Config.featurePlugins("secrets")) {
+      if (d instanceof Definition && "hashicorp".equals(((Definition) d).name)) {
+        declared = true;
+      }
+    }
+    if (!declared) {
+      // No vault group in this project's model: nothing to assert.
+      return;
+    }
+
+    // Construction is where an unknown kind is REFUSED, so the Sekreto
+    // being built at all IS the regression check. The memory store comes
+    // FIRST so sekreto's first-hit rule answers from it and the vault is
+    // never contacted - the kind has to be declarable, not reachable.
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(List.of(
+        map("kind", "memory", "values", map("APIKEY", "VOCAB01")),
+        map("kind", "hashicorp", "addr", "https://vault.test", "token", "x"))));
+
+    Map<String, Object> res = client.direct(map("path", "/thing"));
+    assertTrue(Boolean.TRUE.equals(res.get("ok")),
+        "the chain naming a selected plugin kind must build: " + res.get("err"));
+    credentialIs(wire.api().get(0).auth, "VOCAB01");
+  }
+
+  // ------------------------------------------------------------------
+  // ACCESS-TOKEN EXCHANGE.
+  //
+  // What the chain resolves is a REFRESH token, which is POSTed to a token
+  // endpoint for a short-lived ACCESS token; the access token is what the
+  // credential header carries; and when the API answers 401 the client
+  // buys another and tries the same request again, once.
+
+  static Map<String, Object> exchangeOpts(Object... extra) {
+    Map<String, Object> x = map("active", true);
+    for (int i = 0; i + 1 < extra.length; i += 2) {
+      x.put((String) extra[i], extra[i + 1]);
+    }
+    return secretsOpts(
+        List.of(memoryStore("envlike", "REFRESH_TOKEN", "REFRESH01")),
+        "name", "refresh_token",
+        "exchange", x);
+  }
+
+  @Test
+  public void exchange_refreshBuysAnAccessTokenAndASpentOneIsReboughtOnce() {
+    Wire wire = new Wire();
+    // First API call is refused, the retry succeeds.
+    wire.apistatus = new ArrayList<>(List.of(401, 200));
+    CodagSDK client = liveClient(wire, exchangeOpts());
+
+    Map<String, Object> res = client.direct(map("path", "/thing"));
+
+    assertEquals(2, wire.token().size(),
+        "expected the initial purchase plus exactly one rebuy");
+    assertTrue(wire.token().get(0).body.contains("REFRESH01"),
+        "the refresh token is sent in the request body, got: " + wire.token().get(0).body);
+    assertTrue(wire.token().get(0).body.startsWith("{"),
+        "the token request body must be JSON, got: " + wire.token().get(0).body);
+    assertEquals("manual", wire.token().get(0).redirect,
+        "the exchange must ask its transport to follow no redirect");
+
+    assertEquals(2, wire.api().size(), "expected the request to be retried exactly once");
+    credentialIs(wire.api().get(0).auth, "ACCESS01");
+    // The retry must carry the NEW token, not the spent one.
+    credentialIs(wire.api().get(1).auth, "ACCESS02");
+
+    assertTrue(Boolean.TRUE.equals(res.get("ok")),
+        "the caller sees the successful retry: " + res.get("err"));
+  }
+
+  @Test
+  public void exchange_aTokenBoughtOnARefusalIsPlacedAsPrepareAuthPlacesIt() {
+    Wire wire = new Wire();
+    wire.apistatus = new ArrayList<>(List.of(401, 200));
+    Map<String, Object> opts = exchangeOpts();
+    opts.put("secret", "PASS01");
+    CodagSDK client = liveClient(wire, opts);
+
+    client.direct(map("path", "/thing"));
+
+    assertEquals(2, wire.api().size(), "expected the request to be retried exactly once");
+    credentialIs(wire.api().get(0).auth, "ACCESS01", "PASS01");
+    credentialIs(wire.api().get(1).auth, "ACCESS02", "PASS01");
+  }
+
+  // Whichever scheme the client chose, and whatever it says of Basic, the
+  // re-placed token is what prepareAuth places with it as the credential.
+  @Test
+  public void exchange_aTokenBoughtOnARefusalIsRePlacedAsPrepareAuthPlacesItForTheSameOptions() {
+    for (Map<String, Object> auth : List.of(map(), map("basic", true))) {
+      Wire wire = new Wire();
+      wire.apistatus = new ArrayList<>(List.of(401, 200));
+      Map<String, Object> opts = exchangeOpts();
+      opts.put("secret", "PASS01");
+      opts.put("auth", auth);
+      liveClient(wire, opts).direct(map("path", "/thing"));
+
+      Map<String, Object> fetchdef = CodagSDK.testSDK(null, RunnerSupport.atPath(
+          keyed(map("secret", "PASS01", "auth", auth, "apikey", "ACCESS02"))))
+          .prepare(map("path", "/"));
+      Map<String, Object> headers = (Map<String, Object>) fetchdef.get("headers");
+
+      assertEquals(2, wire.api().size(), "expected the request to be retried");
+      assertEquals(headers.get(CREDHEADER), wire.api().get(1).auth,
+          "auth " + auth + ": the re-placed token differs from prepareAuth's");
+    }
+  }
+
+  // The refresh grant renews a token past its expires_in before it is sent,
+  // as the client grant does, and keeps one still in its life.
+  @Test
+  public void exchange_aTokenPastItsExpiresInIsRenewedBeforeItIsSent() throws Exception {
+    Wire wire = new Wire();
+    wire.expires = 3600;
+    CodagSDK client = liveClient(wire, exchangeOpts());
+    client.direct(map("path", "/one"));
+    client.direct(map("path", "/two"));
+    assertEquals(1, wire.token().size(), "a token still in its life was rebought");
+
+    wire = new Wire();
+    wire.expires = 1;
+    client = liveClient(wire, exchangeOpts());
+    client.direct(map("path", "/one"));
+    int before = wire.token().size();
+    Thread.sleep(1100);
+    client.direct(map("path", "/two"));
+    int renewed = wire.token().size() - before;
+    assertTrue(renewed > 0, "an expired token went out instead of a new one");
+    for (Call call : wire.token()) {
+      assertTrue(call.body.contains("REFRESH01"), "the renewal sends the refresh token: " + call.body);
+    }
+    assertEquals(2, wire.api().size(), "the renewal waited for a refusal");
+    credentialIs(wire.api().get(1).auth, "ACCESS0" + wire.token().size());
+    System.out.println("secrets: refresh grant renewed " + renewed + " token(s) on expiry");
+  }
+
+  // exchange.url is the token endpoint and path is not read, and a client
+  // cannot be built with a url that is not absolute http(s).
+  @Test
+  public void exchange_theUrlIsTheTokenEndpointAndOneNotAbsoluteHttpIsRefused() {
+    String url = "https://auth.example.com/auth/token";
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, exchangeOpts("url", url, "path", "not/here"));
+    client.direct(map("path", "/thing"));
+
+    assertEquals(1, wire.token().size(), "expected one purchase");
+    assertEquals(url, wire.token().get(0).url, "the purchase did not go to exchange.url");
+    assertEquals(1, wire.api().size(), "expected one API call");
+    assertTrue(wire.api().get(0).url.startsWith(BASE + "/"),
+        "the API left the base: " + wire.api().get(0).url);
+    credentialIs(wire.api().get(0).auth, "ACCESS01");
+
+    int refused = 0;
+    for (String bad : List.of("auth/token", "/auth/token", "ftp://auth.example.com/token",
+        "https://", "auth.example.com/token", "http://?x")) {
+      String message = "";
+      try {
+        liveClient(new Wire(), exchangeOpts("url", bad));
+      }
+      catch (RuntimeException err) {
+        message = String.valueOf(err.getMessage());
+      }
+      assertTrue(message.contains("feature.secrets") && message.contains("url:" + bad),
+          "exchange.url " + bad + " was not refused at construction: " + message);
+      refused++;
+    }
+    System.out.println("secrets: exchange.url bought " + wire.token().size()
+        + " token(s) at its endpoint, and construction refused " + refused + " url(s)");
+  }
+
+  @Test
+  public void exchange_reachesTheRawPathsAndOnePurchaseServesMany() {
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, exchangeOpts());
+
+    client.direct(map("path", "/one"));
+    client.graphql("{ two }", null, null);
+
+    assertEquals(1, wire.token().size(), "a token still working must not be re-bought");
+    assertEquals(2, wire.api().size());
+    credentialIs(wire.api().get(0).auth, "ACCESS01");
+    credentialIs(wire.api().get(1).auth, "ACCESS01");
+  }
+
+  @Test
+  public void exchange_anExplicitRefreshWinsOverTheChain() {
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, exchangeOpts("refresh", "EXPLICIT01"));
+
+    client.direct(map("path", "/thing"));
+
+    assertTrue(wire.token().get(0).body.contains("EXPLICIT01"),
+        "the explicit refresh must win: " + wire.token().get(0).body);
+  }
+
+  // The chain is empty AND no explicit refresh: an error, never an
+  // unauthenticated call.
+  @Test
+  public void exchange_noRefreshAnywhereIsAnErrorNotAnUnauthenticatedCall() {
+    Wire wire = new Wire();
+    CodagSDK client = liveClient(wire, secretsOpts(
+        List.of(memoryStore("envlike", "NOTHING", "x")),
+        "name", "refresh_token",
+        "exchange", map("active", true)));
+
+    Map<String, Object> res = client.direct(map("path", "/thing"));
+
+    assertFalse(Boolean.TRUE.equals(res.get("ok")), "expected a failure");
+    assertEquals(0, wire.api().size(),
+        "a request must not go out unauthenticated because the chain was empty:"
+        + " " + wire.leak());
+  }
+
+  @Test
+  public void exchange_authNullSuppressesTheCredentialRefusalOrNot() {
+    Wire wire = new Wire();
+    wire.apistatus = new ArrayList<>(List.of(401));
+    Map<String, Object> opts = exchangeOpts();
+    opts.put("auth", null);
+    CodagSDK client = liveClient(wire, opts);
+
+    client.direct(map("path", "/thing"));
+
+    assertEquals(1, wire.api().size(), "a suppressed request must not be retried");
+    assertFalse(wire.api().get(0).has,
+        "no credential may be sent when auth is suppressed, got \""
+        + wire.api().get(0).auth + "\"");
+
+    // AND NO PURCHASE. resolve() runs before withrefresh's suppression
+    // check, so the refresh token used to go to the token endpoint in a
+    // request body even here. Stopping the retry does not unsend it, and
+    // only the token endpoint can see this.
+    assertEquals(0, wire.token().size(),
+        "auth null suppressed the credential but the refresh token was still"
+        + " POSTed to the exchange endpoint");
+  }
+
+  @Test
+  public void exchange_testModeBuysNothingAndNeedsNoTokenEndpoint() {
+    Wire wire = new Wire();
+    Map<String, Object> opts = exchangeOpts();
+    opts.put("base", BASE);
+    opts.put("system", map("fetch", wire));
+    CodagSDK client = withSecrets(opts, (o) -> CodagSDK.testSDK(null, o));
+
+    driveEntityOpUntil(client, "resolved the fake token",
+        () -> !"".equals(requireFeature(client).credential()));
+
+    assertEquals(0, wire.calls.size(), "test mode must not do IO");
+    // A deterministic placeholder, so offline suites need no configuration.
+    assertEquals("test-access_token", requireFeature(client).credential());
+  }
+
+  // Two real listeners and the feature's own HTTP client: a stub follows
+  // nothing. The origin answers the exchange as `answer` says and records
+  // what else it gets.
+  private static final class Origins {
+    final List<String> elsewhere = Collections.synchronizedList(new ArrayList<>());
+    final List<String> followed = Collections.synchronizedList(new ArrayList<>());
+    final java.util.concurrent.atomic.AtomicInteger exchanged =
+        new java.util.concurrent.atomic.AtomicInteger();
+    volatile Object[] answer = new Object[] {307, ""};
+    String origin;
+    String base;
+    String away;
+  }
+
+  private interface OriginsRun {
+    void run(Origins o) throws Exception;
+  }
+
+  private static void withOrigins(OriginsRun run) throws Exception {
+    Origins o = new Origins();
+
+    com.sun.net.httpserver.HttpServer other = com.sun.net.httpserver.HttpServer.create(
+        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    other.createContext("/", (ex) -> {
+      String body = new String(ex.getRequestBody().readAllBytes(),
+          java.nio.charset.StandardCharsets.UTF_8);
+      o.elsewhere.add(ex.getRequestMethod() + " " + ex.getRequestURI().getRawPath() + " " + body);
+      byte[] out = "{\"access_token\":\"ELSEWHERE01\"}".getBytes();
+      ex.getResponseHeaders().set("Content-Type", "application/json");
+      ex.sendResponseHeaders(200, out.length);
+      ex.getResponseBody().write(out);
+      ex.close();
+    });
+    com.sun.net.httpserver.HttpServer origin = com.sun.net.httpserver.HttpServer.create(
+        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    origin.createContext("/", (ex) -> {
+      String body = new String(ex.getRequestBody().readAllBytes(),
+          java.nio.charset.StandardCharsets.UTF_8);
+      String query = ex.getRequestURI().getRawQuery();
+      String path = ex.getRequestURI().getRawPath() + (query == null ? "" : "?" + query);
+      if ("/api/auth/token".equals(path)) {
+        o.exchanged.incrementAndGet();
+        Object[] answer = o.answer;
+        ex.getResponseHeaders().set("Location", (String) answer[1]);
+        ex.sendResponseHeaders((int) answer[0], -1);
+        ex.close();
+        return;
+      }
+      o.followed.add((ex.getRequestMethod() + " " + path + " " + body).trim());
+      byte[] out = "{\"access_token\":\"MOVED01\"}".getBytes();
+      ex.getResponseHeaders().set("Content-Type", "application/json");
+      ex.sendResponseHeaders(200, out.length);
+      ex.getResponseBody().write(out);
+      ex.close();
+    });
+    other.start();
+    origin.start();
+
+    o.origin = "http://127.0.0.1:" + origin.getAddress().getPort();
+    o.base = o.origin + "/api";
+    o.away = "http://127.0.0.1:" + other.getAddress().getPort() + "/api/auth/token";
+
+    try {
+      run.run(o);
+    }
+    finally {
+      origin.stop(0);
+      other.stop(0);
+    }
+  }
+
+  private static CodagSDK redirectClient(Origins o, Map<String, Object> exchange) {
+    Map<String, Object> x = map("active", true, "refresh", "REFRESH01");
+    if (exchange != null) {
+      x.putAll(exchange);
+    }
+    Map<String, Object> opts = map(
+        "base", o.base,
+        "allow", map("op", "direct,graphql,load,list"),
+        "feature", map("secrets", map(
+            "active", true,
+            "name", "refresh_token",
+            "exchange", x)));
+    return withSecrets(opts, CodagSDK::new);
+  }
+
+  // The error message of a direct call, or the result when there is none.
+  private static String directMessage(Map<String, Object>[] out, CodagSDK client) {
+    try {
+      Map<String, Object> res = client.direct(map("path", "/thing"));
+      out[0] = res;
+      Object err = res == null ? null : res.get("err");
+      return String.valueOf(err instanceof Throwable ? ((Throwable) err).getMessage() : res);
+    }
+    catch (RuntimeException e) {
+      return String.valueOf(e.getMessage());
+    }
+  }
+
+  @Test
+  public void exchange_aRedirectAnsweringTheExchangeIsAFailureAndNothingFollowsIt() throws Exception {
+    withOrigins((o) -> {
+      Object[][] answers = {{307, o.away}, {308, o.away}, {302, o.away}, {307, "/api/moved/token"}};
+      List<String> allowed = new ArrayList<>();
+      int refused = 0;
+
+      for (Object[] a : answers) {
+        o.answer = a;
+        String message = directMessage(new Map[1], redirectClient(o, null));
+
+        if (message.contains("token exchange failed: " + a[0] + " from " + o.base + "/auth/token")) {
+          refused++;
+        }
+        else {
+          allowed.add(a[0] + " to " + a[1] + ": " + message);
+        }
+      }
+
+      System.out.println("secrets: exchange refused " + refused + " redirect(s), "
+          + (o.elsewhere.size() + o.followed.size()) + " followed");
+
+      assertEquals(List.of(), o.elsewhere, "the exchange reached another origin");
+      assertEquals(List.of(), o.followed, "a request followed a refused exchange");
+      assertEquals(List.of(), allowed, "a redirect was not a failed exchange");
+      assertEquals(answers.length, refused);
+    });
+  }
+
+  @Test
+  public void exchange_withTheOptionARedirectOnTheExchangesOwnOriginIsFollowedAndNoOther() throws Exception {
+    withOrigins((o) -> {
+      String sent = " {\"refresh_token\":\"REFRESH01\"}";
+      // Each case: the status, the Location, and the path the exchange is
+      // asked again at, or null where the redirect is refused.
+      Object[][] cases = {
+        {307, "/api/moved/token", "/api/moved/token"},
+        {308, o.origin + "/api/moved/token", "/api/moved/token"},
+        // A Location of a query alone keeps the path that answered.
+        {307, "?step=2", "/api/auth/token?step=2"},
+        {307, o.away, null},
+        {302, "/api/moved/token", null},
+        {307, "/api/auth/token", null},
+      };
+
+      List<String> wrong = new ArrayList<>();
+      int followed = 0;
+      int refused = 0;
+      int looped = 0;
+
+      for (Object[] c : cases) {
+        o.answer = new Object[] {c[0], c[1]};
+        o.followed.clear();
+        o.exchanged.set(0);
+
+        Map<String, Object>[] out = new Map[1];
+        String message = directMessage(out,
+            redirectClient(o, map("redirect", "same-origin")));
+        String seen = c[0] + " to " + c[1] + ": " + message + " " + o.followed;
+
+        if (c[2] != null) {
+          if (out[0] != null && Boolean.TRUE.equals(out[0].get("ok"))
+              && 2 == o.followed.size() && ("POST " + c[2] + sent).equals(o.followed.get(0))) {
+            followed++;
+          }
+          else {
+            wrong.add(seen);
+          }
+        }
+        else if (o.followed.isEmpty() && message.contains(
+            "token exchange failed: " + c[0] + " from " + o.base + "/auth/token")) {
+          refused++;
+        }
+        else {
+          wrong.add(seen);
+        }
+
+        if ("/api/auth/token".equals(c[1])) {
+          looped = o.exchanged.get();
+        }
+      }
+
+      System.out.println("secrets: exchange opt-in followed " + followed
+          + " redirect(s) on its own origin, refused " + refused + ", "
+          + o.elsewhere.size() + " elsewhere");
+
+      assertEquals(List.of(), o.elsewhere, "the exchange reached another origin");
+      assertEquals(List.of(), wrong);
+      assertEquals(3, followed);
+      assertEquals(3, refused);
+      // A redirect to itself stops at the hop limit.
+      assertEquals(6, looped);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // The client-credentials grant: a form body, the client's own Basic
+  // credentials, and the token renewed on a refusal or once its life is
+  // spent.
+
+  static final String CLIENTID = "CLIENT01";
+  // Each half is form-encoded before the pair is joined: the colon, the
+  // slash and the space must not reach the Basic value as they are.
+  static final String CLIENTSECRET = "S3CR:ET/01 x";
+  static final String GRANT = "grant_type=client_credentials";
+
+  static String basic(String pair) {
+    return Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8));
+  }
+
+  static Map<String, Object> grantOpts(Object... extra) {
+    Map<String, Object> x = map("active", true, "grant", "client_credentials");
+    for (int i = 0; i + 1 < extra.length; i += 2) {
+      x.put((String) extra[i], extra[i + 1]);
+    }
+    // A provider object, so the options the caller set do not carry the pair.
+    Provider vault = new TestProvider((name) ->
+        "client.id".equals(name) ? CLIENTID : "client.secret".equals(name) ? CLIENTSECRET : null);
+    return secretsOpts(List.of(vault), "exchange", x);
+  }
+
+  @Test
+  public void exchange_theClientCredentialsGrant() throws Exception {
+    String pair = basic("CLIENT01:S3CR%3AET%2F01+x");
+    int[] seen = {0, 0, 0, 0, 0};
+
+    // Every purchase was the grant: this form body, and the client's own
+    // Basic credentials.
+    BiFunction<Wire, String[], Void> granted = (wire, want) -> {
+      for (Call call : wire.token()) {
+        assertEquals("application/x-www-form-urlencoded", call.ctype);
+        assertEquals("Basic " + want[1], call.authz);
+        assertEquals(want[0], call.body);
+        assertEquals("manual", call.redirect);
+      }
+      seen[0] += wire.token().size();
+      return null;
+    };
+
+    // The grant posts a form body with Basic client authentication, and
+    // the request carries the token.
+    Wire wire = new Wire();
+    liveClient(wire, grantOpts("scope", "payments:read accounts")).direct(map("path", "/thing"));
+    assertEquals(1, wire.token().size());
+    granted.apply(wire, new String[] {GRANT + "&scope=payments%3Aread+accounts", pair});
+    assertEquals(1, wire.api().size());
+    credentialIs(wire.api().get(0).auth, "ACCESS01");
+
+    // Without a scope the body is the grant alone, and a token with a life
+    // serves the next request.
+    wire = new Wire();
+    wire.expires = 3600;
+    CodagSDK client = liveClient(wire, grantOpts());
+    client.direct(map("path", "/one"));
+    client.direct(map("path", "/two"));
+    assertEquals(1, wire.token().size(), "a token still in its life was rebought");
+    granted.apply(wire, new String[] {GRANT, pair});
+    credentialIs(wire.api().get(1).auth, "ACCESS01");
+
+    // An explicit clientid and clientsecret win over the chain.
+    wire = new Wire();
+    client = liveClient(wire,
+        grantOpts("clientid", "EXPLICITID01", "clientsecret", "EXPLICITSECRET01"));
+    client.direct(map("path", "/thing"));
+    granted.apply(wire, new String[] {GRANT, basic("EXPLICITID01:EXPLICITSECRET01")});
+    assertEquals("EXPLICITID01", requireFeature(client).sekreto().getfrom("options", "client.id"));
+
+    // A 401 buys another token with the grant and retries the request.
+    wire = new Wire();
+    wire.apistatus = new ArrayList<>(List.of(401, 200));
+    Map<String, Object> res = liveClient(wire, grantOpts()).direct(map("path", "/thing"));
+    assertEquals(2, wire.token().size(), "expected a second purchase");
+    granted.apply(wire, new String[] {GRANT, pair});
+    assertEquals(2, wire.api().size(), "expected the request to be retried");
+    credentialIs(wire.api().get(1).auth, "ACCESS02");
+    assertTrue(Boolean.TRUE.equals(res.get("ok")), "the caller sees the successful retry");
+    seen[1]++;
+
+    // A token past its expires_in is renewed before it is sent.
+    wire = new Wire();
+    wire.expires = 1;
+    client = liveClient(wire, grantOpts());
+    client.direct(map("path", "/one"));
+    int before = wire.token().size();
+    Thread.sleep(1100);
+    client.direct(map("path", "/two"));
+    assertTrue(wire.token().size() > before, "an expired token went out instead of a new one");
+    granted.apply(wire, new String[] {GRANT, pair});
+    assertEquals(2, wire.api().size(), "the renewal waited for a refusal");
+    credentialIs(wire.api().get(1).auth, "ACCESS0" + wire.token().size());
+    seen[2]++;
+
+    // No client credentials anywhere is an error, not an unauthenticated call.
+    wire = new Wire();
+    res = liveClient(wire, secretsOpts(List.of(), "exchange",
+        map("active", true, "grant", "client_credentials"))).direct(map("path", "/thing"));
+    assertFalse(Boolean.TRUE.equals(res.get("ok")));
+    assertTrue(errMessage(res).contains(
+        "no client credentials: the provider chain has no 'client.id'"), errMessage(res));
+    assertEquals(0, wire.calls.size(), "a request went out without the client credentials");
+
+    // A GET-only run refuses the purchase before anything is sent. A JVM
+    // cannot set its own environment, so the probe runs in a child JVM.
+    String out;
+    if ("TRUE".equals(System.getenv("VOXGIG_GETONLY_GUARD"))) {
+      out = getOnlyGrantProbe();
+    }
+    else {
+      ProcessBuilder pb = new ProcessBuilder(
+          ProcessHandle.current().info().command().orElse("java"),
+          "-cp", System.getProperty("java.class.path"), SecretsFeatureTest.class.getName());
+      pb.environment().put("VOXGIG_GETONLY_GUARD", "TRUE");
+      pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+      Process proc = pb.start();
+      out = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      assertEquals(0, proc.waitFor(), out);
+    }
+    assertTrue(out.startsWith("fetch_getonly_block [GET-ONLY GUARD] blocked POST /api/auth/token"),
+        out);
+    seen[3]++;
+
+    // The client credentials stay in the feature: optionsMap() and an error
+    // hold none of them. Bought, refused, and the second purchase fails:
+    // the refusal is the answer. Then the first purchase fails.
+    wire = new Wire();
+    wire.apistatus = new ArrayList<>(List.of(401));
+    wire.tokenok = 1;
+    client = liveClient(wire, grantOpts());
+    Map<String, Object> failed = client.direct(map("path", "/thing"));
+    assertEquals(2, wire.token().size());
+    assertFalse(Boolean.TRUE.equals(failed.get("ok")));
+
+    Wire brokenwire = new Wire();
+    brokenwire.tokenok = 0;
+    Map<String, Object> broken = liveClient(brokenwire, grantOpts()).direct(map("path", "/thing"));
+    assertFalse(Boolean.TRUE.equals(broken.get("ok")));
+    assertTrue(errMessage(broken).contains("token exchange failed: 500"), errMessage(broken));
+
+    List<String> surfaces = List.of(
+        String.valueOf(client.optionsMap()),
+        String.valueOf(failed),
+        String.valueOf(broken),
+        errMessage(broken),
+        String.valueOf(client.getUtility().clean.apply(client.getRootCtx(),
+            "id " + CLIENTID + ", secret " + CLIENTSECRET + ", basic " + pair)));
+    List<String> leaked = new ArrayList<>();
+    for (String surface : surfaces) {
+      if (surface.contains(CLIENTID) || surface.contains(CLIENTSECRET) || surface.contains(pair)) {
+        leaked.add(surface);
+      }
+    }
+    seen[4] += leaked.size();
+    assertEquals(List.of(), leaked, "a client credential was carried out");
+
+    System.out.println("secrets: client credentials grant bought " + seen[0] + " token(s), renewed "
+        + seen[1] + " on a refusal and " + seen[2] + " on expiry, refused " + seen[3]
+        + " under GET-only, " + seen[4] + " leak(s)");
+  }
+
+  public static void main(String[] args) {
+    System.out.print(getOnlyGrantProbe());
+  }
+
+  // Nothing listens on port 9, so a purchase the guard let through fails
+  // there; and no system.fetch, as a supplied one is the caller's and is
+  // not guarded.
+  static String getOnlyGrantProbe() {
+    Map<String, Object> opts = grantOpts();
+    opts.put("base", "http://127.0.0.1:9/api");
+    opts.put("allow", map("op", "direct"));
+    CodagSDK client = withSecrets(opts, CodagSDK::new);
+    Object err = client.direct(map("path", "/thing")).get("err");
+    if (err instanceof voxgig.codagsdk.core.SdkError) {
+      voxgig.codagsdk.core.SdkError se = (voxgig.codagsdk.core.SdkError) err;
+      return se.code + " " + se.msg + "\n";
+    }
+    return "sent " + err + "\n";
+  }
+
+  // ------------------------------------------------------------------
+  // Off by the config where it declares no auth, else by `auth: null`:
+  // either way the feature places no credential, buys no token and retries
+  // nothing.
+
+  @Test
+  public void authOff_placesNoCredentialAndBuysNoToken() {
+    Map<String, Object> options =
+        RunnerSupport.atHome(Helpers.toMapAny(Config.sharedConfig().get("options")));
+    boolean declared = null != options && options.containsKey("auth");
+    List<String> secrets = List.of("OFFKEY01", "OFFKEY02", "OFFREFRESH01", "ACCESS01");
+    java.util.function.Predicate<Call> carries = (call) ->
+        call.has || secrets.stream().anyMatch(call.values::contains);
+    List<Call> sent = new ArrayList<>();
+    int bought = 0;
+
+    Object[][] scenarios = {
+      {"a key the chain resolves", map(), secretsOpts(List.of(
+          memoryStore("envlike", "APIKEY", "OFFKEY01"))), List.of(200)},
+      {"an explicit apikey", map("apikey", "OFFKEY02"), secretsOpts(List.of()), List.of(200)},
+      {"a refusal", map(), secretsOpts(List.of(
+          memoryStore("envlike", "REFRESH_TOKEN", "OFFREFRESH01")),
+          "name", "refresh_token", "exchange", map("active", true)), List.of(401)},
+    };
+
+    for (Object[] scenario : scenarios) {
+      String what = (String) scenario[0];
+      Wire wire = new Wire();
+      wire.apistatus = new ArrayList<>((List<Integer>) scenario[3]);
+      Map<String, Object> opts = new LinkedHashMap<>((Map<String, Object>) scenario[1]);
+      opts.putAll((Map<String, Object>) scenario[2]);
+      if (declared) {
+        opts.put("auth", null);
+      }
+      CodagSDK client = liveClient(wire, opts);
+
+      client.direct(map("path", "/thing"));
+
+      assertEquals(1, wire.api().size(), what + ": a request was retried with auth off");
+      assertEquals(0, wire.token().size(), what + ": a token was bought with auth off");
+      assertFalse(carries.test(wire.api().get(0)),
+          what + ": a credential was sent with auth off: " + wire.leak());
+      assertEquals("", requireFeature(client).credential(),
+          what + ": the feature resolved a credential with auth off");
+
+      sent.addAll(wire.api());
+      bought += wire.token().size();
+    }
+
+    System.out.println("secrets: auth off by " + (declared ? "option" : "config") + ": "
+        + sent.size() + " request(s), " + sent.stream().filter(carries).count()
+        + " credential(s), " + bought + " token(s)");
+  }
+
+  // With the feature active the auth step leaves no mark, since the
+  // credential is placed later, at the transport: a refusal reads as the
+  // server sent it.
+  @Test
+  public void active_aRefusalReadsBare() {
+    java.util.regex.Pattern bare = java.util.regex.Pattern.compile("request: 401: [^:]*$");
+    java.util.function.BiConsumer<Wire, Map<String, Object>> refused = (w, opts) -> {
+      lasterr.set(null);
+      driveEntityOp(liveClient(w, opts), w);
+      RuntimeException err = lasterr.get();
+      assertNotNull(err, "a 401 did not fail the operation");
+      assertTrue(bare.matcher(String.valueOf(err.getMessage())).find(),
+          "expected a bare message, got: " + err.getMessage());
+    };
+    int[] seen = new int[3];
+
+    Wire wire = new Wire();
+    wire.apistatus = new ArrayList<>(List.of(401));
+    refused.accept(wire, secretsOpts(List.of(memoryStore("envlike", "APIKEY", "BAREKEY01"))));
+    credentialIs(wire.api().get(0).auth, "BAREKEY01");
+    seen[0]++;
+
+    wire = new Wire();
+    wire.apistatus = new ArrayList<>(List.of(401, 401));
+    refused.accept(wire, exchangeOpts());
+    assertEquals(2, wire.token().size(), "expected the first purchase and one on the refusal");
+    assertEquals(2, wire.api().size(), "expected the request to be retried once");
+    credentialIs(wire.api().get(1).auth, "ACCESS02");
+    seen[1]++;
+
+    wire = new Wire();
+    wire.apistatus = new ArrayList<>(List.of(401));
+    refused.accept(wire, secretsOpts(List.of(memoryStore("empty", "UNUSED", "UNUSED01"))));
+    assertFalse(wire.api().get(0).has, "nothing resolved, yet a credential went out");
+    seen[2]++;
+
+    System.out.println("secrets: 401 bare with a resolved credential: " + seen[0]
+        + ", after a purchase: " + seen[1] + ", with none: " + seen[2]);
+  }
+}
