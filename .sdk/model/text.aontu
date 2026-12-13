@@ -1,0 +1,114 @@
+# README wording — YOURS. The scaffold creates this file once and never
+# overwrites it.
+#
+# A slot set here words the generated README files over the same slot of
+# main.kit.info, where apidef puts the spec's metadata. A slot left out keeps
+# the spec's wording. Text edited into a generated README is lost on the next
+# generate; text here is not.
+#
+#   main: kit: text: {
+#     tagline: 'Payments, invoices and refunds from TypeScript, Go and Python.'
+#     summary: 'Acme Pay is a payments API for marketplaces.'
+#     entity_desc: { invoice: 'A bill sent to a customer.' }
+#   }
+#
+# The slots are title, summary, website, tagline, about_md, homepage,
+# docs_url, meta_source and entity_desc. Any other key fails the model build.
+
+# Written in our own words: the summary, the about text and the entity
+# descriptions do not quote Codag's documentation.
+main: kit: text: {
+  title: 'Codag Agent Cost API'
+  summary: "Codag cuts what coding agents spend on large tool results: its CLI attaches to Claude Code and Codex and has them read the evidence in a log or a test run instead of all of it. This SDK covers Codag's hosted API, the one its CLI speaks: reduce one tool result, record contentless metrics, and read usage and estimated savings, reliability, the trial report, model prices, the workspace policy and the service status."
+  website: 'https://codag.ai'
+  docs_url: 'https://codag.ai/docs/rest-api'
+  about_md: `**Credentials.** Codag issues workspace API keys, which start with \`cdk_\`, in its console. Pass one
+as the \`apikey\` option; the SDK sends it as \`Authorization: Bearer ...\`. The health check needs no
+key. The CLI and the MCP server read the key from \`CODAG_APIKEY\` and a base URL from \`CODAG_BASE\`
+(Codag's own SDKs read \`CODAG_API_KEY\` and \`CODAG_SERVER\`). Money amounts are whole micro-dollars,
+estimated from public model prices.
+
+\`\`\`ts
+import { CodagSDK } from '@voxgig-sdk/codag-sdk'
+
+const client = new CodagSDK({ apikey: process.env.CODAG_APIKEY })
+
+// Reduce one tool result to the evidence an agent needs.
+const testOutput = 'FAIL src/checkout.test.ts > applies discount codes (expected 90, got 100)'
+const reduced = await client.ActionEnvelope().create({
+  id: 'act_01',
+  kind: 'test_build_lint',
+  tool: { name: 'bash', arguments: { command: 'npm test' } },
+  result: testOutput,
+  task: 'Fix the failing checkout tests',
+})
+console.log(reduced.data().decision, reduced.data().content)
+
+// Usage and estimated savings for the current billing period.
+const summary = await client.UsageSummary().load()
+console.log(summary.data().estimated_saved_microusd)
+
+// The last seven days, grouped by model.
+const byModel = await client.Breakdown().load({ days: 7, dimension: 'model' })
+console.log(byModel.data())
+\`\`\`
+
+Contentless metrics and the workspace policy, in Python:
+
+\`\`\`python
+import os
+from codag_sdk import CodagSDK
+
+client = CodagSDK({"apikey": os.environ.get("CODAG_APIKEY")})
+
+# Sizes and decisions for an action a harness handled itself: never its content.
+batch = client.MetricsBatch().create({
+    "events": [{
+        "id": "evt_01",
+        "occurred_at": "2026-12-13T12:00:00Z",
+        "action_kind": "log",
+        "decision": "reduced",
+        "original_bytes": 52000,
+        "replacement_bytes": 1800,
+    }],
+})
+print(batch.data_get().get("accepted"))
+
+# The workspace policy: its mode and the action classes it reduces.
+policy = client.WorkspacePolicy().load()
+print(policy.data_get().get("mode"), policy.data_get().get("enabled_actions"))
+\`\`\`
+
+**Scope.** All 12 operations in Codag's published OpenAPI document (Codag Agent Cost API 0.2.0, from
+Codag's open-source SDK repository) are here, as 11 entities, as the generator read them, with three
+corrections in this SDK's own model (\`.sdk/model/guide/guide.aontu\`): reducing a tool result is the
+plain create of \`ActionEnvelope\`, reading the workspace policy is a load of its one record, and the
+usage reports take \`days\` under that name.
+
+**Known rough edges.**
+
+- Six answers are open objects in the definition: the usage time series, breakdown and reliability,
+  the trial report, the service status and the health check. The SDK returns them as plain data,
+  with no field names to complete or check.
+- Codag explains a refusal in a \`detail\` field, which its definition does not declare. The SDK's
+  error message gives the status; the explanation is in the error's \`result.body\`: in TypeScript,
+  \`err.result.body.detail\`.
+
+**Not yet run with a key.** Three calls went to Codag itself. \`Health\` load answered with no key.
+\`UsageSummary\` load was refused with 401, with no key and with a made-up one. Every other request
+was checked against the definition with a local server.`
+
+  entity_desc: {
+    action_envelope: "One tool call and its full output, sent to be reduced. The answer either carries the evidence an agent needs, with selectors that locate what was left out, or passes the output through unchanged, with a reason."
+    breakdown: 'Usage and estimated savings over a window of days, grouped by action kind, provider, model, harness or member.'
+    health: 'Whether the API is up. Needs no key.'
+    metrics_batch: 'Contentless accounting events for actions, up to a thousand at a time: sizes, decisions, token counts and timings, never the content.'
+    model_price: "The public model prices Codag's dollar estimates use, per provider and model pattern, in dollars per million tokens."
+    reliability: 'How reductions ran over a window of days, failures that fell back to the original output included.'
+    report: "The savings report for the workspace's trial."
+    status: "The release status of Codag's reducer and its optimizations."
+    timeseries: 'Usage and reliability as a series over time, for a window of days.'
+    usage_summary: 'Usage and estimated savings for the current billing period: bytes against the plan, tokens observed and avoided, estimated spend and savings, by action kind.'
+    workspace_policy: 'How the workspace uses Codag: the mode, the action kinds it reduces, the metrics it requires and the client version it pins. Read it, or replace it.'
+  }
+}

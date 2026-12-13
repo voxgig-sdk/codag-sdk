@@ -1,0 +1,34 @@
+# Guide
+
+@"@voxgig/apidef/model/guide.aontu"
+
+@"./base-guide.aontu"
+
+
+# READING THE WORKSPACE POLICY. `GET /v1/workspace/policy` answers the
+# workspace's one policy record: its mode, the action classes it enables, the
+# metrics it requires and the client version it pins. The generator reads the
+# route as a list of the `enabled_actions` array inside that record. It is a
+# load of the record.
+
+guide: entity: workspace_policy: path: "/v1/workspace/policy": op: list: active: false
+guide: entity: workspace_policy: path: "/v1/workspace/policy": op: load: {
+  method: GET
+  transform: res: "`body`"
+}
+
+# THE DAYS PARAMETER. The usage reports take `days`, how many days back to
+# report on. The generator names the argument `day`, a different word: keep
+# the definition's own name.
+
+guide: entity: breakdown: path: "/v1/usage/breakdown": rename: query: days: 'days'
+guide: entity: reliability: path: "/v1/usage/reliability": rename: query: days: 'days'
+guide: entity: timeseries: path: "/v1/usage/timeseries": rename: query: days: 'days'
+
+# REDUCING AN ACTION. `POST /v1/actions/reduce` is the only route of the
+# action envelope. The generator reads its last segment as an action, so the
+# create could only be called by naming it, and the entity had no fields: the
+# answer's decision, content, selectors and usage went untyped. Sending an
+# action to be reduced is the create itself.
+
+guide: entity: action_envelope: path: "/v1/actions/reduce": action: reduce: active: false
