@@ -1,0 +1,18 @@
+# BasicMetricsBatchFlow
+
+main: kit: flow: BasicMetricsBatchFlow:
+{
+  entity: "metrics_batch",
+  kind: "basic",
+  name: "BasicMetricsBatchFlow",
+  step: [
+    {
+      i: {
+        ref: "metrics_batch_ref01"
+      }
+
+      o: "create"
+    }
+  ],
+  "key$": "BasicMetricsBatchFlow"
+}

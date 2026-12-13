@@ -1,0 +1,55 @@
+$kind: http-request
+id: "035a244d-8c17-5dc9-876e-6f70b40f1adf"
+description: |-
+  The `create` operation of **metrics_batch**.
+
+  SDK: `client.MetricsBatch().create({ events: [] })`
+url: "{{base}}/v1/metrics/batch"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "events": [
+        {
+          "id": "example",
+          "occurred_at": "2026-01-01T00:00:00Z",
+          "session_id": "example",
+          "install_id": "example",
+          "harness": "example",
+          "provider": "example",
+          "model": "example",
+          "action_kind": "unknown",
+          "decision": "example",
+          "reason": "example",
+          "original_bytes": 1,
+          "replacement_bytes": 1,
+          "provider_input_tokens": 1,
+          "provider_output_tokens": 1,
+          "provider_cache_read_tokens": 1,
+          "provider_cache_write_tokens": 1,
+          "estimated_cost_microusd": 1,
+          "reducer_cost_microusd": 1,
+          "elapsed_ms": 1,
+          "turn_count": 1,
+          "retry_count": 1,
+          "reread_count": 1,
+          "retrieval_count": 1,
+          "client_version": "example"
+        }
+      ]
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      const body = (() => { try { return pm.response.json() } catch (e) { return null } })()
+      const at = (rec, path) => path.split(".").reduce((n, k) => null == n ? n : n[k], rec)
+      const rec = body
+      if (pm.response.code < 300 && null != rec) {
+        if (null != at(rec, "id")) pm.collectionVariables.set("metrics_batch_id", String(at(rec, "id")))
+      }
+    language: text/javascript
+order: 1000

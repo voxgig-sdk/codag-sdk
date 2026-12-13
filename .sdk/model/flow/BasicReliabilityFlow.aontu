@@ -1,0 +1,28 @@
+# BasicReliabilityFlow
+
+main: kit: flow: BasicReliabilityFlow:
+{
+  entity: "reliability",
+  kind: "basic",
+  name: "BasicReliabilityFlow",
+  step: [
+    {
+      i: {
+        ref: "reliability_ref01",
+        srcdatavar: "reliability_ref01_data",
+        suffix: "_dt0"
+      }
+
+      o: "load",
+      v: [
+        {
+          apply: "TextFieldMark",
+          def: {
+            mark: "Mark01-reliability_ref01"
+          }
+        }
+      ]
+    }
+  ],
+  "key$": "BasicReliabilityFlow"
+}

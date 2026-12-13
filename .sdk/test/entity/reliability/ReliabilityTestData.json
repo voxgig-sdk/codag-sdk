@@ -1,0 +1,27 @@
+{
+  "existing": {
+    "reliability": {
+      "RELIABILITY00": {
+        "id": "RELIABILITY00"
+      },
+      "RELIABILITY01": {
+        "id": "RELIABILITY01"
+      },
+      "RELIABILITY02": {
+        "id": "RELIABILITY02"
+      }
+    }
+  },
+  "new": {
+    "reliability": {
+      "reliability_ref01": {}
+    }
+  },
+  "requests": {
+    "GET /v1/usage/reliability": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

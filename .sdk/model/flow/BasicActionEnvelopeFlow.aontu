@@ -1,0 +1,18 @@
+# BasicActionEnvelopeFlow
+
+main: kit: flow: BasicActionEnvelopeFlow:
+{
+  entity: "action_envelope",
+  kind: "basic",
+  name: "BasicActionEnvelopeFlow",
+  step: [
+    {
+      i: {
+        ref: "action_envelope_ref01"
+      }
+
+      o: "create"
+    }
+  ],
+  "key$": "BasicActionEnvelopeFlow"
+}

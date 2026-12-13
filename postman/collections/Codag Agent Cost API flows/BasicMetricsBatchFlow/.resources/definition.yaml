@@ -1,0 +1,4 @@
+$kind: collection
+id: "99538d59-7d75-5aab-ab32-7c5b207aa95b"
+description: "The `BasicMetricsBatchFlow` flow of **metrics_batch**."
+order: 4000

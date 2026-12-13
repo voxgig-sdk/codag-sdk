@@ -1,0 +1,109 @@
+# Entity: model_price
+
+main: kit: entity: model_price: {
+
+  alias: field: {}
+
+  fields: {
+    as_of: {
+      h: "As Of"
+      n: "as_of"
+      r: true
+      t: "`$STRING`"
+    }
+    cache_write_basis: {
+      h: "Cache Write Basis"
+      n: "cache_write_basis"
+      r: false
+      t: "`$STRING`"
+    }
+    cache_write_usd_per_mtok: {
+      h: "Cache Write Usd Per Mtok"
+      n: "cache_write_usd_per_mtok"
+      r: true
+      t: "`$NUMBER`"
+    }
+    cached_input_usd_per_mtok: {
+      h: "Cached Input Usd Per Mtok"
+      n: "cached_input_usd_per_mtok"
+      r: true
+      t: "`$NUMBER`"
+    }
+    input_usd_per_mtok: {
+      h: "Input Usd Per Mtok"
+      n: "input_usd_per_mtok"
+      r: true
+      t: "`$NUMBER`"
+    }
+    model_pattern: {
+      h: "Model Pattern"
+      n: "model_pattern"
+      r: true
+      t: "`$STRING`"
+    }
+    output_usd_per_mtok: {
+      h: "Output Usd Per Mtok"
+      n: "output_usd_per_mtok"
+      r: true
+      t: "`$NUMBER`"
+    }
+    price_valid_through: {
+      fo: "date"
+      h: "Price Valid Through"
+      n: "price_valid_through"
+      r: false
+      t: "`$STRING`"
+    }
+    provider: {
+      h: "Provider"
+      n: "provider"
+      r: true
+      t: "`$STRING`"
+    }
+    source_url: {
+      fo: "uri"
+      h: "Source Url"
+      n: "source_url"
+      r: false
+      t: "`$STRING`"
+    }
+  }
+
+  name: "model_price"
+  op: {
+    list: {
+      name: "list"
+      points: [
+        {
+          co: {
+            id: "GET /v1/model-prices"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          m: "GET"
+          o: "/v1/model-prices"
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "model-prices"
+            }
+          ]
+          t: {
+            req: "`reqdata`"
+            res: "`body.models`"
+          }
+        }
+      ]
+    }
+  }
+
+
+
+}

@@ -1,0 +1,22 @@
+# BasicModelPriceFlow
+
+main: kit: flow: BasicModelPriceFlow:
+{
+  entity: "model_price",
+  kind: "basic",
+  name: "BasicModelPriceFlow",
+  step: [
+    {
+      o: "list",
+      v: [
+        {
+          apply: "ItemExists",
+          def: {
+            ref: "model_price_ref01"
+          }
+        }
+      ]
+    }
+  ],
+  "key$": "BasicModelPriceFlow"
+}

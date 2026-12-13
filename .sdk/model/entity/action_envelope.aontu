@@ -1,0 +1,211 @@
+# Entity: action_envelope
+
+main: kit: entity: action_envelope: {
+
+  alias: field: {}
+
+  fields: {
+    action_id: {
+      h: "Action Id"
+      n: "action_id"
+      r: true
+      t: "`$STRING`"
+    }
+    client_version: {
+      h: "Client Version"
+      n: "client_version"
+      r: false
+      t: "`$STRING`"
+    }
+    content: {
+      h: "Content"
+      n: "content"
+      r: false
+      t: "`$STRING`"
+    }
+    decision: {
+      h: "Decision"
+      n: "decision"
+      r: true
+      t: "`$STRING`"
+    }
+    harness: {
+      h: "Harness"
+      n: "harness"
+      r: false
+      t: "`$STRING`"
+    }
+    id: {
+      h: "Id"
+      n: "id"
+      op: {
+        create: {
+          req: true
+          type: "`$STRING`"
+        }
+      }
+      r: false
+      t: "`$STRING`"
+    }
+    intent: {
+      h: "Intent"
+      n: "intent"
+      r: false
+      t: "`$STRING`"
+    }
+    kind: {
+      h: "Kind"
+      n: "kind"
+      r: true
+      t: "`$STRING`"
+    }
+    model: {
+      h: "Model"
+      n: "model"
+      r: false
+      t: "`$STRING`"
+    }
+    provider: {
+      h: "Provider"
+      n: "provider"
+      r: false
+      t: "`$STRING`"
+    }
+    reason: {
+      h: "Reason"
+      n: "reason"
+      r: false
+      t: "`$STRING`"
+    }
+    result: {
+      h: "Result"
+      n: "result"
+      op: {
+        create: {
+          req: true
+          type: "`$STRING`"
+        }
+      }
+      r: false
+      t: "`$STRING`"
+    }
+    retrieval_handle: {
+      h: "Retrieval Handle"
+      n: "retrieval_handle"
+      r: false
+      t: "`$STRING`"
+    }
+    selectors: {
+      h: "Selectors"
+      n: "selectors"
+      r: true
+      t: "`$ARRAY`"
+    }
+    session_id: {
+      h: "Session Id"
+      n: "session_id"
+      r: false
+      t: "`$STRING`"
+    }
+    task: {
+      h: "Task"
+      n: "task"
+      r: false
+      t: "`$STRING`"
+    }
+    tool: {
+      h: "Tool"
+      n: "tool"
+      op: {
+        create: {
+          req: true
+          type: "`$OBJECT`"
+        }
+      }
+      r: false
+      t: "`$OBJECT`"
+    }
+    usage: {
+      h: "Usage"
+      n: "usage"
+      r: true
+      t: "`$OBJECT`"
+    }
+  }
+
+  id: {
+    field: "id"
+    name: "id"
+  }
+
+  name: "action_envelope"
+  op: {
+    create: {
+      name: "create"
+      points: [
+        {
+          bf: [
+            "client_version"
+            "harness"
+            "id"
+            "intent"
+            "kind"
+            "model"
+            "provider"
+            "result"
+            "retrieval_handle"
+            "session_id"
+            "task"
+            "tool"
+          ]
+          co: {
+            id: "POST /v1/actions/reduce"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          m: "POST"
+          o: "/v1/actions/reduce"
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "actions"
+            }
+            {
+              lit: "reduce"
+            }
+          ]
+          t: {
+            req: {
+              client_version: "`reqdata.client_version`"
+              harness: "`reqdata.harness`"
+              id: "`reqdata.id`"
+              intent: "`reqdata.intent`"
+              kind: "`reqdata.kind`"
+              model: "`reqdata.model`"
+              provider: "`reqdata.provider`"
+              result: "`reqdata.result`"
+              retrieval_handle: "`reqdata.retrieval_handle`"
+              session_id: "`reqdata.session_id`"
+              task: "`reqdata.task`"
+              tool: "`reqdata.tool`"
+            }
+            res: "`body`"
+          }
+        }
+      ]
+    }
+  }
+
+
+  relations: {
+    area: path("$.main.kit.area.actions")
+  }
+
+}

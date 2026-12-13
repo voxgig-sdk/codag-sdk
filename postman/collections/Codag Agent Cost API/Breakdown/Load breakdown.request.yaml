@@ -1,0 +1,18 @@
+$kind: http-request
+id: "69ac5449-894a-5ab5-9e11-c754296c3399"
+description: |-
+  The `load` operation of **breakdown**.
+
+  SDK: `client.Breakdown().load()`
+url: "{{base}}/v1/usage/breakdown"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  - key: days
+    value: "30"
+    disabled: true
+  - key: dimension
+    value: action
+    disabled: true
+order: 1000

@@ -1,0 +1,10 @@
+# Areas
+
+main: kit: area: {
+  actions: { segment: "actions" }
+  metrics: { segment: "metrics" }
+  service: { segment: "service" }
+  trials: { segment: "trials" }
+  usage: { segment: "usage" }
+  workspace: { segment: "workspace" }
+}

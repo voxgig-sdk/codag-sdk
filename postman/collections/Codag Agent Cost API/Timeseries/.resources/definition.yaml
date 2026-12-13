@@ -1,0 +1,10 @@
+$kind: collection
+id: e01c19ad-f8e6-5467-b54d-e916fa614215
+description: |-
+  Usage and reliability as a series over time, for a window of days.
+
+  The **timeseries** entity. Its requests address one record by `{{timeseries_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+order: 9000

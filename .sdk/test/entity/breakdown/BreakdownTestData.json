@@ -1,0 +1,27 @@
+{
+  "existing": {
+    "breakdown": {
+      "BREAKDOWN00": {
+        "id": "BREAKDOWN00"
+      },
+      "BREAKDOWN01": {
+        "id": "BREAKDOWN01"
+      },
+      "BREAKDOWN02": {
+        "id": "BREAKDOWN02"
+      }
+    }
+  },
+  "new": {
+    "breakdown": {
+      "breakdown_ref01": {}
+    }
+  },
+  "requests": {
+    "GET /v1/usage/breakdown": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

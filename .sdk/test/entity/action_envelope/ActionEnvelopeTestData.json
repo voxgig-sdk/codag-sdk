@@ -1,0 +1,96 @@
+{
+  "existing": {
+    "action_envelope": {
+      "ACTION_ENVELOPE00": {
+        "action_id": "ACTION01",
+        "client_version": "sb5",
+        "content": "sb6",
+        "decision": "sb7",
+        "harness": "sb8",
+        "id": "ACTION_ENVELOPE00",
+        "intent": "sba",
+        "kind": "sbb",
+        "model": "sbc",
+        "provider": "sbd",
+        "reason": "sbe",
+        "result": "sbf",
+        "retrieval_handle": "sc0",
+        "selectors": [],
+        "session_id": "SESSION01",
+        "task": "sc3",
+        "tool": {},
+        "usage": {}
+      },
+      "ACTION_ENVELOPE01": {
+        "action_id": "ACTION01",
+        "client_version": "s169",
+        "content": "s16a",
+        "decision": "s16b",
+        "harness": "s16c",
+        "id": "ACTION_ENVELOPE01",
+        "intent": "s16e",
+        "kind": "s16f",
+        "model": "s170",
+        "provider": "s171",
+        "reason": "s172",
+        "result": "s173",
+        "retrieval_handle": "s174",
+        "selectors": [],
+        "session_id": "SESSION01",
+        "task": "s177",
+        "tool": {},
+        "usage": {}
+      },
+      "ACTION_ENVELOPE02": {
+        "action_id": "ACTION01",
+        "client_version": "s21d",
+        "content": "s21e",
+        "decision": "s21f",
+        "harness": "s220",
+        "id": "ACTION_ENVELOPE02",
+        "intent": "s222",
+        "kind": "s223",
+        "model": "s224",
+        "provider": "s225",
+        "reason": "s226",
+        "result": "s227",
+        "retrieval_handle": "s228",
+        "selectors": [],
+        "session_id": "SESSION01",
+        "task": "s22b",
+        "tool": {},
+        "usage": {}
+      }
+    }
+  },
+  "new": {
+    "action_envelope": {
+      "action_envelope_ref01": {
+        "action_id": "ACTION01",
+        "client_version": "s2d1",
+        "content": "s2d2",
+        "decision": "s2d3",
+        "harness": "s2d4",
+        "intent": "s2d6",
+        "kind": "s2d7",
+        "model": "s2d8",
+        "provider": "s2d9",
+        "reason": "s2da",
+        "result": "s2db",
+        "retrieval_handle": "s2dc",
+        "selectors": [],
+        "session_id": "SESSION01",
+        "task": "s2df",
+        "tool": {},
+        "usage": {}
+      }
+    }
+  },
+  "requests": {
+    "POST /v1/actions/reduce": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

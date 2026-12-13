@@ -1,0 +1,11 @@
+$kind: http-request
+id: "8beea07e-1b11-5341-9300-8452a171288c"
+description: |-
+  The `load` operation of **report**.
+
+  SDK: `client.Report().load()`
+url: "{{base}}/v1/trials/report"
+method: GET
+headers:
+  Accept: application/json
+order: 1000

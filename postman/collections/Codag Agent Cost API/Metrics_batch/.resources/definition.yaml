@@ -1,0 +1,12 @@
+$kind: collection
+id: "16cbe665-f215-5a56-a083-20d2643bf157"
+description: |-
+  Contentless accounting events for actions, up to a thousand at a time: sizes, decisions, token counts and timings, never the content.
+
+  The **metrics_batch** entity. Its requests address one record by `{{metrics_batch_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+  | `accepted` | integer | yes |  |
+  | `events` | array |  |  |
+order: 4000

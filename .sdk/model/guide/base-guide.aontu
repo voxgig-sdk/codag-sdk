@@ -1,0 +1,81 @@
+# Generated from the API definition and overwritten on every build: do not
+# edit this file. Put customizations in the guide entry file, which includes
+# this one and overrides its defaults:
+#   guide.aontu
+
+guide: {
+  metrics: count: entity: 11
+  metrics: count: path: 11
+  metrics: count: method: 12
+
+  entity: action_envelope: {
+    path: "/v1/actions/reduce": {
+      action: "reduce": {}
+      op: create: method: *POST
+    }
+  }
+
+  entity: breakdown: {
+    path: "/v1/usage/breakdown": {
+      op: load: method: *GET
+    }
+  }
+
+  entity: health: {
+    path: "/health": {
+      op: load: method: *GET
+    }
+  }
+
+  entity: metrics_batch: {
+    path: "/v1/metrics/batch": {
+      op: create: method: *POST
+    }
+  }
+
+  entity: model_price: {
+    path: "/v1/model-prices": {
+      op: list: method: *GET
+      op: list: transform: res: *("`body.models`")|top
+    }
+  }
+
+  entity: reliability: {
+    path: "/v1/usage/reliability": {
+      op: load: method: *GET
+    }
+  }
+
+  entity: report: {
+    path: "/v1/trials/report": {
+      op: load: method: *GET
+    }
+  }
+
+  entity: status: {
+    path: "/v1/service/status": {
+      op: load: method: *GET
+    }
+  }
+
+  entity: timeseries: {
+    path: "/v1/usage/timeseries": {
+      op: load: method: *GET
+    }
+  }
+
+  entity: usage_summary: {
+    path: "/v1/usage/summary": {
+      op: load: method: *GET
+    }
+  }
+
+  entity: workspace_policy: {
+    path: "/v1/workspace/policy": {
+      op: list: method: *GET
+      op: list: transform: res: *("`body.enabled_actions`")|top
+      op: update: method: *PUT
+    }
+  }
+
+}

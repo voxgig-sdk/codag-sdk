@@ -1,0 +1,72 @@
+# Entity: timeseries
+
+main: kit: entity: timeseries: {
+
+  alias: field: {}
+
+  name: "timeseries"
+  op: {
+    load: {
+      name: "load"
+      points: [
+        {
+          co: {
+            id: "GET /v1/usage/timeseries"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          g: {
+            query: [
+              {
+                ex: 30
+                explode: true
+                k: "query"
+                n: "days"
+                or: "days"
+                r: false
+                style: "form"
+                t: "`$INTEGER`"
+              }
+            ]
+          }
+          m: "GET"
+          o: "/v1/usage/timeseries"
+          r: {
+            query: {
+              days: "days"
+            }
+          }
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "usage"
+            }
+            {
+              lit: "timeseries"
+            }
+          ]
+          t: {
+            req: "`reqdata`"
+            res: "`body`"
+          }
+        }
+      ]
+    }
+  }
+
+  fields: {
+  }
+
+
+  relations: {
+    area: path("$.main.kit.area.usage")
+  }
+
+}

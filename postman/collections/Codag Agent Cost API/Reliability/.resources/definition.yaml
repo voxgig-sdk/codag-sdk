@@ -1,0 +1,10 @@
+$kind: collection
+id: "6d4ba7a5-eb45-576c-9099-841348952458"
+description: |-
+  How reductions ran over a window of days, failures that fell back to the original output included.
+
+  The **reliability** entity. Its requests address one record by `{{reliability_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+order: 6000

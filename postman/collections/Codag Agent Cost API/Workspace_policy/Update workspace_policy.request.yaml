@@ -1,0 +1,23 @@
+$kind: http-request
+id: b6321039-09a5-5629-9828-763ef363003a
+description: |-
+  The `update` operation of **workspace_policy**.
+
+  SDK: `client.WorkspacePolicy().update({ enabled_actions: [], mode: "example", pinned_client_version: "example" })`
+url: "{{base}}/v1/workspace/policy"
+method: PUT
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "mode": "disabled",
+      "enabled_actions": [
+        "unknown"
+      ],
+      "required_metrics": true,
+      "pinned_client_version": "example"
+    }
+order: 2000

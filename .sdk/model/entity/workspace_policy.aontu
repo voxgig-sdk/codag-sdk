@@ -1,0 +1,122 @@
+# Entity: workspace_policy
+
+main: kit: entity: workspace_policy: {
+
+  alias: field: {}
+
+  fields: {
+    enabled_actions: {
+      h: "Enabled Actions"
+      n: "enabled_actions"
+      r: true
+      t: "`$ARRAY`"
+    }
+    mode: {
+      h: "Mode"
+      n: "mode"
+      r: true
+      t: "`$STRING`"
+    }
+    pinned_client_version: {
+      h: "Pinned Client Version"
+      n: "pinned_client_version"
+      r: false
+      t: "`$STRING`"
+    }
+    required_metrics: {
+      h: "Required Metrics"
+      n: "required_metrics"
+      r: true
+      t: "`$BOOLEAN`"
+    }
+  }
+
+  name: "workspace_policy"
+  op: {
+    load: {
+      name: "load"
+      points: [
+        {
+          co: {
+            id: "GET /v1/workspace/policy"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          m: "GET"
+          o: "/v1/workspace/policy"
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "workspace"
+            }
+            {
+              lit: "policy"
+            }
+          ]
+          t: {
+            req: "`reqdata`"
+            res: "`body`"
+          }
+        }
+      ]
+    }
+    update: {
+      name: "update"
+      points: [
+        {
+          bf: [
+            "enabled_actions"
+            "mode"
+            "pinned_client_version"
+            "required_metrics"
+          ]
+          co: {
+            id: "PUT /v1/workspace/policy"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          m: "PUT"
+          o: "/v1/workspace/policy"
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "workspace"
+            }
+            {
+              lit: "policy"
+            }
+          ]
+          t: {
+            req: {
+              enabled_actions: "`reqdata.enabled_action`"
+              mode: "`reqdata.mode`"
+              pinned_client_version: "`reqdata.pinned_client_version`"
+              required_metrics: "`reqdata.required_metric`"
+            }
+            res: "`body`"
+          }
+        }
+      ]
+    }
+  }
+
+
+  relations: {
+    area: path("$.main.kit.area.workspace")
+  }
+
+}

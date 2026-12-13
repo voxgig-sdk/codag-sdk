@@ -1,0 +1,49 @@
+{
+  "existing": {
+    "workspace_policy": {
+      "WORKSPACE_POLICY00": {
+        "enabled_actions": [],
+        "mode": "s29",
+        "pinned_client_version": "s2a",
+        "required_metrics": false,
+        "id": "WORKSPACE_POLICY00"
+      },
+      "WORKSPACE_POLICY01": {
+        "enabled_actions": [],
+        "mode": "s51",
+        "pinned_client_version": "s52",
+        "required_metrics": false,
+        "id": "WORKSPACE_POLICY01"
+      },
+      "WORKSPACE_POLICY02": {
+        "enabled_actions": [],
+        "mode": "s79",
+        "pinned_client_version": "s7a",
+        "required_metrics": false,
+        "id": "WORKSPACE_POLICY02"
+      }
+    }
+  },
+  "new": {
+    "workspace_policy": {
+      "workspace_policy_ref01": {
+        "enabled_actions": [],
+        "mode": "sa1",
+        "pinned_client_version": "sa2",
+        "required_metrics": false
+      }
+    }
+  },
+  "requests": {
+    "GET /v1/workspace/policy": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    },
+    "PUT /v1/workspace/policy": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

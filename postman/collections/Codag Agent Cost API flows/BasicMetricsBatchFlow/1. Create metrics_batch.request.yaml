@@ -1,0 +1,83 @@
+$kind: http-request
+id: "590cdbad-b0a0-5b2a-baba-618fbec494ba"
+description: |-
+  The `create` operation of **metrics_batch**.
+
+  SDK: `client.MetricsBatch().create({ events: [] })`
+url: "{{base}}/v1/metrics/batch"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "events": [
+        {
+          "id": "example",
+          "occurred_at": "2026-01-01T00:00:00Z",
+          "session_id": "example",
+          "install_id": "example",
+          "harness": "example",
+          "provider": "example",
+          "model": "example",
+          "action_kind": "unknown",
+          "decision": "example",
+          "reason": "example",
+          "original_bytes": 1,
+          "replacement_bytes": 1,
+          "provider_input_tokens": 1,
+          "provider_output_tokens": 1,
+          "provider_cache_read_tokens": 1,
+          "provider_cache_write_tokens": 1,
+          "estimated_cost_microusd": 1,
+          "reducer_cost_microusd": 1,
+          "elapsed_ms": 1,
+          "turn_count": 1,
+          "retry_count": 1,
+          "reread_count": 1,
+          "retrieval_count": 1,
+          "client_version": "example"
+        }
+      ]
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      const given = (name) => { const v = pm.variables.get(name); return null != v && "" !== v }
+      const flag = (name, dflt) => given(name) ? "true" === String(pm.variables.get(name)).toLowerCase() : dflt
+      const getonly = flag("getonly", false)
+      const missing = ["base"].filter((name) => !given(name))
+      if (!given("apikey")) missing.unshift("apikey")
+      const empty = 0 < missing.length && missing.every((name) => given(name + "__empty"))
+      if (getonly && "GET" !== pm.request.method) {
+        console.log("excluded (getonly): " + pm.info.requestName)
+        pm.execution.skipRequest()
+      }
+      else if (empty) {
+        console.log("skipped: " + pm.info.requestName + " has no record to read: the list was empty")
+        pm.execution.skipRequest()
+      }
+      else if (0 < missing.length) {
+        const why = pm.info.requestName + " needs " + missing.join(", ") + ", which no earlier step or variable gave"
+        if (getonly || !flag("strict", true)) console.log((getonly ? "excluded (getonly): " : "blocked: ") + why)
+        else pm.test("blocked: " + why, () => { throw new Error("blocked") })
+        pm.execution.skipRequest()
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("1. Create metrics_batch: succeeds", () => {
+        pm.expect(pm.response.code, "status").to.be.within(200, 299)
+      })
+      const body = (() => { try { return pm.response.json() } catch (e) { return null } })()
+      const at = (rec, path) => path.split(".").reduce((n, k) => null == n ? n : n[k], rec)
+      const made = body
+      pm.test("1. Create metrics_batch: the record carries its key", () => {
+        pm.expect(made, "record").to.be.an("object")
+        pm.expect(at(made, "id"), "id").to.exist
+      })
+      if (null != made && null != at(made, "id")) pm.variables.set("metrics_batch_ref01", String(at(made, "id")))
+    language: text/javascript
+order: 1000

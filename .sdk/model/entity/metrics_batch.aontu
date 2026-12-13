@@ -1,0 +1,76 @@
+# Entity: metrics_batch
+
+main: kit: entity: metrics_batch: {
+
+  alias: field: {}
+
+  fields: {
+    accepted: {
+      h: "Accepted"
+      n: "accepted"
+      r: true
+      t: "`$INTEGER`"
+    }
+    events: {
+      h: "Events"
+      n: "events"
+      op: {
+        create: {
+          req: true
+          type: "`$ARRAY`"
+        }
+      }
+      r: false
+      t: "`$ARRAY`"
+    }
+  }
+
+  name: "metrics_batch"
+  op: {
+    create: {
+      name: "create"
+      points: [
+        {
+          bf: [
+            "events"
+          ]
+          co: {
+            id: "POST /v1/metrics/batch"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          m: "POST"
+          o: "/v1/metrics/batch"
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "metrics"
+            }
+            {
+              lit: "batch"
+            }
+          ]
+          t: {
+            req: {
+              events: "`reqdata.event`"
+            }
+            res: "`body`"
+          }
+        }
+      ]
+    }
+  }
+
+
+  relations: {
+    area: path("$.main.kit.area.metrics")
+  }
+
+}

@@ -1,0 +1,113 @@
+# Codag SDK utility: make_url
+
+from __future__ import annotations
+from typing import TYPE_CHECKING, Any
+import re
+
+from projectname_sdk.utility.voxgig_struct import voxgig_struct as vs
+
+if TYPE_CHECKING:
+    from projectname_sdk.core.context import CodagContext
+
+
+_PLACEHOLDER = re.compile(r"\{[^{}/]+\}")
+
+
+def make_url_util(ctx: CodagContext) -> tuple[str, Exception | None]:
+    spec = ctx.spec
+    result = ctx.result
+
+    if spec is None:
+        return "", ctx.make_error("url_no_spec",
+            "Expected context spec property to be defined.")
+    if result is None:
+        return "", ctx.make_error("url_no_result",
+            "Expected context result property to be defined.")
+
+    url = vs.join([spec.base, spec.prefix, spec.path, spec.suffix], "/", True)
+    resmatch: dict[str, Any] = {}
+
+    # Sent with the request, never recorded as the entity's match.
+    authquery = getattr(spec, "authquery", None) or []
+
+    # A route ending in a slash keeps it, as defined or as passed to direct(), for
+    # Django, and a host with no path takes /, or luasocket reads a query as the host.
+    orig = vs.getprop(ctx.point, "orig") if ctx.point is not None else None
+    slashed = (isinstance(orig, str) and orig.endswith("/")) or \
+        (isinstance(spec.path, str) and spec.path.endswith("/"))
+    if slashed and not spec.suffix and not url.endswith("/"):
+        url += "/"
+    authority = url.find("://")
+    if 0 < authority and not any(c in url[authority + 3:] for c in "/?#"):
+        url += "/"
+
+    param_items = vs.items(spec.params)
+    if param_items is not None:
+        for item in param_items:
+            key = item[0]
+            val = item[1]
+            if val is not None and isinstance(key, str):
+                val_str = val if isinstance(val, str) else str(val)
+                # A whole . or .. is a dot segment, which moves the request to another route.
+                if val_str in (".", ".."):
+                    return "", ctx.make_error("url_param_invalid",
+                        "URL path parameter " + key + " cannot be \"" + val_str + "\".")
+                encoded = vs.escurl(val_str)
+                url = url.replace("{" + key + "}", encoded)
+                resmatch[key] = val
+
+    # A placeholder left in the route would send the request to the wrong route.
+    # The base's own placeholders are server variables, resolved with the options.
+    base = spec.base.rstrip("/") if isinstance(spec.base, str) else ""
+    route = url[len(base):] if url.startswith(base) else url
+    unfilled = _PLACEHOLDER.findall(route)
+    if 0 < len(unfilled):
+        return "", ctx.make_error("url_param_missing",
+            "URL path has no value for " + ", ".join(unfilled) + ".")
+
+    # Append query string from spec.query.
+    qsep = "?"
+    query_items = vs.items(getattr(spec, "query", None))
+    if query_items is not None:
+        for item in query_items:
+            key = item[0]
+            val = item[1]
+            if val is not None and isinstance(key, str):
+                for pair in _query_pairs(ctx, key, val):
+                    url += qsep + pair
+                    qsep = "&"
+                if key not in authquery:
+                    resmatch[key] = val
+
+    result.resmatch = resmatch
+
+    return url, None
+
+
+_QUERY_DELIMITER = {
+    "spaceDelimited": "%20", "pipeDelimited": "%7C", "tabDelimited": "%09",
+}
+
+
+def _esc(val: Any) -> str:
+    return vs.escurl(val if isinstance(val, str) else str(val))
+
+
+# A query value as its parameter's style and explode send it, where OpenAPI's
+# default is form and exploded. An empty list or map sends nothing.
+def _query_pairs(ctx: CodagContext, key: str, val: Any) -> list[str]:
+    if not vs.islist(val) and not vs.ismap(val):
+        return [_esc(key) + "=" + _esc(val)]
+    args = vs.getpath(ctx.point, "args.query") if ctx.point is not None else None
+    args = args if isinstance(args, list) else []
+    arg = next((a for a in args if isinstance(a, dict) and key == a.get("orig")), None) or \
+        next((a for a in args if isinstance(a, dict) and key == a.get("name")), None) or {}
+    style = arg.get("style") if isinstance(arg.get("style"), str) else "form"
+    explode = arg.get("explode") if isinstance(arg.get("explode"), bool) else "form" == style
+    entries = vs.items(val) or []
+    if vs.ismap(val) and "deepObject" == style:
+        return [_esc(key + "[" + k + "]") + "=" + _esc(v) for k, v in entries]
+    if explode:
+        return [_esc(key if vs.islist(val) else k) + "=" + _esc(v) for k, v in entries]
+    parts = [p for k, v in entries for p in ([_esc(v)] if vs.islist(val) else [_esc(k), _esc(v)])]
+    return [_esc(key) + "=" + _QUERY_DELIMITER.get(style, ",").join(parts)] if parts else []

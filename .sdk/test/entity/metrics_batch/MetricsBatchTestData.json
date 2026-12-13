@@ -1,0 +1,36 @@
+{
+  "existing": {
+    "metrics_batch": {
+      "METRICS_BATCH00": {
+        "accepted": 20,
+        "events": [],
+        "id": "METRICS_BATCH00"
+      },
+      "METRICS_BATCH01": {
+        "accepted": 40,
+        "events": [],
+        "id": "METRICS_BATCH01"
+      },
+      "METRICS_BATCH02": {
+        "accepted": 60,
+        "events": [],
+        "id": "METRICS_BATCH02"
+      }
+    }
+  },
+  "new": {
+    "metrics_batch": {
+      "metrics_batch_ref01": {
+        "accepted": 80,
+        "events": []
+      }
+    }
+  },
+  "requests": {
+    "POST /v1/metrics/batch": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

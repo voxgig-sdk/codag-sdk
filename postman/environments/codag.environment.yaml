@@ -1,0 +1,8 @@
+name: codag
+values:
+  - key: base
+    value: https://api.codag.ai
+    enabled: true
+  - key: apikey
+    value: ""
+    enabled: true

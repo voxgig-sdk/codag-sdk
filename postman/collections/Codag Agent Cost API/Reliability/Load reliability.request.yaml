@@ -1,0 +1,15 @@
+$kind: http-request
+id: cf59e894-422d-5dc5-9895-cb922ac2e20a
+description: |-
+  The `load` operation of **reliability**.
+
+  SDK: `client.Reliability().load()`
+url: "{{base}}/v1/usage/reliability"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  - key: days
+    value: "30"
+    disabled: true
+order: 1000

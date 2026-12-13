@@ -1,0 +1,28 @@
+# BasicBreakdownFlow
+
+main: kit: flow: BasicBreakdownFlow:
+{
+  entity: "breakdown",
+  kind: "basic",
+  name: "BasicBreakdownFlow",
+  step: [
+    {
+      i: {
+        ref: "breakdown_ref01",
+        srcdatavar: "breakdown_ref01_data",
+        suffix: "_dt0"
+      }
+
+      o: "load",
+      v: [
+        {
+          apply: "TextFieldMark",
+          def: {
+            mark: "Mark01-breakdown_ref01"
+          }
+        }
+      ]
+    }
+  ],
+  "key$": "BasicBreakdownFlow"
+}

@@ -1,0 +1,6 @@
+{
+  point: "warning"
+  note: "Create on entity=action_envelope has no route of its own, only the action reduce, so a create must name it with $action. Set the route's op in the guide if it is not a create."
+  entity: "action_envelope"
+  op: "create"
+}

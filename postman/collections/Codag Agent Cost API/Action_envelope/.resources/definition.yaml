@@ -1,0 +1,28 @@
+$kind: collection
+id: bc05b9a4-30f2-524b-beb5-01e6759900ff
+description: |-
+  One tool call and its full output, sent to be reduced. The answer either carries the evidence an agent needs, with selectors that locate what was left out, or passes the output through unchanged, with a reason.
+
+  The **action_envelope** entity. Its requests address one record by `{{action_envelope_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+  | `action_id` | string | yes |  |
+  | `client_version` | string |  |  |
+  | `content` | string |  |  |
+  | `decision` | string | yes |  |
+  | `harness` | string |  |  |
+  | `id` | string |  |  |
+  | `intent` | string |  |  |
+  | `kind` | string | yes |  |
+  | `model` | string |  |  |
+  | `provider` | string |  |  |
+  | `reason` | string |  |  |
+  | `result` | string |  |  |
+  | `retrieval_handle` | string |  |  |
+  | `selectors` | array | yes |  |
+  | `session_id` | string |  |  |
+  | `task` | string |  |  |
+  | `tool` | object |  |  |
+  | `usage` | object | yes |  |
+order: 1000

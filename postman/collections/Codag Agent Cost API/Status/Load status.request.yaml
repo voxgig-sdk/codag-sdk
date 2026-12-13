@@ -1,0 +1,11 @@
+$kind: http-request
+id: "7a85b5e3-26b3-5b19-9681-e864ce7ba360"
+description: |-
+  The `load` operation of **status**.
+
+  SDK: `client.Status().load()`
+url: "{{base}}/v1/service/status"
+method: GET
+headers:
+  Accept: application/json
+order: 1000

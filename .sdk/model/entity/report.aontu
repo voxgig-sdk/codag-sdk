@@ -1,0 +1,53 @@
+# Entity: report
+
+main: kit: entity: report: {
+
+  alias: field: {}
+
+  name: "report"
+  op: {
+    load: {
+      name: "load"
+      points: [
+        {
+          co: {
+            id: "GET /v1/trials/report"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          m: "GET"
+          o: "/v1/trials/report"
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "trials"
+            }
+            {
+              lit: "report"
+            }
+          ]
+          t: {
+            req: "`reqdata`"
+            res: "`body`"
+          }
+        }
+      ]
+    }
+  }
+
+  fields: {
+  }
+
+
+  relations: {
+    area: path("$.main.kit.area.trials")
+  }
+
+}

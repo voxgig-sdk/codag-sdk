@@ -1,0 +1,10 @@
+$kind: collection
+id: c010f901-d74e-5fdc-823e-05b61d45bd5b
+description: |-
+  Usage and estimated savings over a window of days, grouped by action kind, provider, model, harness or member.
+
+  The **breakdown** entity. Its requests address one record by `{{breakdown_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+order: 2000

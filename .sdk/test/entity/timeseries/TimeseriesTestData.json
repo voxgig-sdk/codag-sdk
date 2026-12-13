@@ -1,0 +1,27 @@
+{
+  "existing": {
+    "timeseries": {
+      "TIMESERIES00": {
+        "id": "TIMESERIES00"
+      },
+      "TIMESERIES01": {
+        "id": "TIMESERIES01"
+      },
+      "TIMESERIES02": {
+        "id": "TIMESERIES02"
+      }
+    }
+  },
+  "new": {
+    "timeseries": {
+      "timeseries_ref01": {}
+    }
+  },
+  "requests": {
+    "GET /v1/usage/timeseries": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+$kind: http-request
+id: "90d7b513-29d1-5402-8b81-8f3c44778cc9"
+description: |-
+  The `load` operation of **workspace_policy**.
+
+  SDK: `client.WorkspacePolicy().load()`
+url: "{{base}}/v1/workspace/policy"
+method: GET
+headers:
+  Accept: application/json
+order: 1000

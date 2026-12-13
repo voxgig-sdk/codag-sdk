@@ -1,0 +1,4 @@
+$kind: collection
+id: cbba99e1-6a4c-5b86-a4ce-3a504d3969a1
+description: "The `BasicTimeseriesFlow` flow of **timeseries**."
+order: 9000

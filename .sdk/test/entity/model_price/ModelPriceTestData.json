@@ -1,0 +1,65 @@
+{
+  "existing": {
+    "model_price": {
+      "MODEL_PRICE00": {
+        "as_of": "s64",
+        "cache_write_basis": "s65",
+        "cache_write_usd_per_mtok": 102,
+        "cached_input_usd_per_mtok": 103,
+        "input_usd_per_mtok": 104,
+        "model_pattern": "s69",
+        "output_usd_per_mtok": 106,
+        "price_valid_through": "s6b",
+        "provider": "s6c",
+        "source_url": "s6d"
+      },
+      "MODEL_PRICE01": {
+        "as_of": "sc8",
+        "cache_write_basis": "sc9",
+        "cache_write_usd_per_mtok": 202,
+        "cached_input_usd_per_mtok": 203,
+        "input_usd_per_mtok": 204,
+        "model_pattern": "scd",
+        "output_usd_per_mtok": 206,
+        "price_valid_through": "scf",
+        "provider": "sd0",
+        "source_url": "sd1"
+      },
+      "MODEL_PRICE02": {
+        "as_of": "s12c",
+        "cache_write_basis": "s12d",
+        "cache_write_usd_per_mtok": 302,
+        "cached_input_usd_per_mtok": 303,
+        "input_usd_per_mtok": 304,
+        "model_pattern": "s131",
+        "output_usd_per_mtok": 306,
+        "price_valid_through": "s133",
+        "provider": "s134",
+        "source_url": "s135"
+      }
+    }
+  },
+  "new": {
+    "model_price": {
+      "model_price_ref01": {
+        "as_of": "s190",
+        "cache_write_basis": "s191",
+        "cache_write_usd_per_mtok": 402,
+        "cached_input_usd_per_mtok": 403,
+        "input_usd_per_mtok": 404,
+        "model_pattern": "s195",
+        "output_usd_per_mtok": 406,
+        "price_valid_through": "s197",
+        "provider": "s198",
+        "source_url": "s199"
+      }
+    }
+  },
+  "requests": {
+    "GET /v1/model-prices": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+$kind: collection
+id: "9541601e-28fa-5656-a3c7-bacf19a51d68"
+description: |-
+  How the workspace uses Codag: the mode, the action kinds it reduces, the metrics it requires and the client version it pins. Read it, or replace it.
+
+  The **workspace_policy** entity. Its requests address one record by `{{workspace_policy_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+  | `enabled_actions` | array | yes |  |
+  | `mode` | string | yes |  |
+  | `pinned_client_version` | string |  |  |
+  | `required_metrics` | boolean | yes |  |
+order: 11000

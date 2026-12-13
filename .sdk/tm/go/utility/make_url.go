@@ -1,0 +1,158 @@
+package utility
+
+import (
+	"regexp"
+	"strings"
+
+	vs "github.com/voxgig/struct"
+
+	"GOMODULE/core"
+)
+
+var placeholderRe = regexp.MustCompile(`\{[^{}/]+\}`)
+
+func makeUrlUtil(ctx *core.Context) (string, error) {
+	spec := ctx.Spec
+	result := ctx.Result
+
+	if spec == nil {
+		return "", ctx.MakeError("url_no_spec",
+			"Expected context spec property to be defined.")
+	}
+	if result == nil {
+		return "", ctx.MakeError("url_no_result",
+			"Expected context result property to be defined.")
+	}
+
+	url := vs.Join([]any{spec.Base, spec.Prefix, spec.Path, spec.Suffix}, "/", true)
+	resmatch := map[string]any{}
+
+	// A route ending in a slash keeps it, as defined or as passed to direct(), for
+	// Django, and a host with no path takes /, or luasocket reads a query as the host.
+	orig, _ := vs.GetProp(ctx.Point, "orig").(string)
+	if (strings.HasSuffix(orig, "/") || strings.HasSuffix(spec.Path, "/")) &&
+		spec.Suffix == "" && !strings.HasSuffix(url, "/") {
+		url += "/"
+	}
+	if authority := strings.Index(url, "://"); 0 < authority && !strings.ContainsAny(url[authority+3:], "/?#") {
+		url += "/"
+	}
+
+	params := spec.Params
+	for _, item := range vs.Items(params) {
+		key, _ := item[0].(string)
+		val := item[1]
+		if val != nil {
+			// A whole . or .. is a dot segment, which moves the request to another route.
+			text := vs.Stringify(val)
+			if text == "." || text == ".." {
+				return "", ctx.MakeError("url_param_invalid",
+					"URL path parameter "+key+" cannot be \""+text+"\".")
+			}
+			re := regexp.MustCompile("\\{" + vs.EscRe(key) + "\\}")
+			url = re.ReplaceAllString(url, vs.EscUrl(text))
+			resmatch[key] = val
+		}
+	}
+
+	// A placeholder left in the route would send the request to the wrong route.
+	// The base's own placeholders are server variables, resolved with the options.
+	route := strings.TrimPrefix(url, strings.TrimRight(spec.Base, "/"))
+	if unfilled := placeholderRe.FindAllString(route, -1); 0 < len(unfilled) {
+		return "", ctx.MakeError("url_param_missing",
+			"URL path has no value for "+strings.Join(unfilled, ", ")+".")
+	}
+
+	// Append query string from spec.Query.
+	qsep := "?"
+	for _, item := range vs.Items(spec.Query) {
+		key, _ := item[0].(string)
+		val := item[1]
+		if val != nil {
+			for _, pair := range queryPairs(ctx, key, val) {
+				url += qsep + pair
+				qsep = "&"
+			}
+			if !authQueryHas(spec, key) {
+				resmatch[key] = val
+			}
+		}
+	}
+
+	result.Resmatch = resmatch
+
+	return url, nil
+}
+
+// Sent with the request, never recorded as the entity's match.
+func authQueryHas(spec *core.Spec, key string) bool {
+	for _, name := range spec.AuthQuery {
+		if name == key {
+			return true
+		}
+	}
+	return false
+}
+
+var queryDelimiter = map[string]string{
+	"spaceDelimited": "%20", "pipeDelimited": "%7C", "tabDelimited": "%09",
+}
+
+func escQuery(val any) string {
+	return vs.EscUrl(vs.Stringify(val))
+}
+
+// A query value as its parameter's style and explode send it, where OpenAPI's
+// default is form and exploded. An empty list or map sends nothing.
+func queryPairs(ctx *core.Context, key string, val any) []string {
+	isList, isMap := vs.IsList(val), vs.IsMap(val)
+	if !isList && !isMap {
+		return []string{escQuery(key) + "=" + escQuery(val)}
+	}
+	var arg any
+	if ctx.Point != nil {
+		if ql, ok := vs.GetPath(ctx.Point, []any{"args", "query"}).([]any); ok {
+			for _, field := range []string{"orig", "name"} {
+				for _, qd := range ql {
+					if name, _ := vs.GetProp(qd, field).(string); arg == nil && key == name {
+						arg = qd
+					}
+				}
+			}
+		}
+	}
+	style, ok := vs.GetProp(arg, "style").(string)
+	if !ok {
+		style = "form"
+	}
+	explode, ok := vs.GetProp(arg, "explode").(bool)
+	if !ok {
+		explode = "form" == style
+	}
+	pairs := []string{}
+	parts := []string{}
+	for _, item := range vs.Items(val) {
+		k, _ := item[0].(string)
+		v := item[1]
+		switch {
+		case isMap && "deepObject" == style:
+			pairs = append(pairs, escQuery(key+"["+k+"]")+"="+escQuery(v))
+		case explode && isList:
+			pairs = append(pairs, escQuery(key)+"="+escQuery(v))
+		case explode:
+			pairs = append(pairs, escQuery(k)+"="+escQuery(v))
+		case isList:
+			parts = append(parts, escQuery(v))
+		default:
+			parts = append(parts, escQuery(k), escQuery(v))
+		}
+	}
+	if 0 < len(parts) {
+		delim, ok := queryDelimiter[style]
+		if !ok {
+			delim = ","
+		}
+		pairs = append(pairs, escQuery(key)+"="+strings.Join(parts, delim))
+	}
+	return pairs
+}

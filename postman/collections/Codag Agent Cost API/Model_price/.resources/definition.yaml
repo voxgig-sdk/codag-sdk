@@ -1,0 +1,20 @@
+$kind: collection
+id: d2e7dd55-762e-5b33-8b1f-b23c0bdabd0b
+description: |-
+  The public model prices Codag's dollar estimates use, per provider and model pattern, in dollars per million tokens.
+
+  The **model_price** entity. Its requests address one record by `{{model_price_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+  | `as_of` | string | yes |  |
+  | `cache_write_basis` | string |  |  |
+  | `cache_write_usd_per_mtok` | number | yes |  |
+  | `cached_input_usd_per_mtok` | number | yes |  |
+  | `input_usd_per_mtok` | number | yes |  |
+  | `model_pattern` | string | yes |  |
+  | `output_usd_per_mtok` | number | yes |  |
+  | `price_valid_through` | string |  |  |
+  | `provider` | string | yes |  |
+  | `source_url` | string |  |  |
+order: 5000

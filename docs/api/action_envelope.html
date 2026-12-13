@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ActionEnvelope | Codag Agent Cost API</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><a class="site-title" href="../index.html">Codag Agent Cost API<span>SDK documentation</span></a><div class="site-links"><a class="repo-link" href="https://github.com/voxgig-sdk/codag-sdk">voxgig-sdk/codag-sdk</a></div></header>
+<div class="site-notice" role="note"></div>
+<div class="shell"><nav class="site-nav" aria-label="Documentation"><div class="search"><label for="search">Search documentation</label><input id="search" type="search" data-base="../" placeholder="Find a guide or reference"><div id="results" aria-live="polite"></div></div><details><summary>Overview</summary><a href="../index.html">Codag Agent Cost API</a></details>
+<details open><summary>API</summary><a href="../api/index.html">API overview</a>
+<a aria-current="page" href="../api/action_envelope.html">ActionEnvelope</a><div class="nav-sections"><a class="nav-section" href="#post-v1actionsreduce">POST /v1/actions/reduce</a></div>
+<a href="../api/breakdown.html">Breakdown</a>
+<a href="../api/health.html">Health</a>
+<a href="../api/metrics_batch.html">MetricsBatch</a>
+<a href="../api/model_price.html">ModelPrice</a>
+<a href="../api/reliability.html">Reliability</a>
+<a href="../api/report.html">Report</a>
+<a href="../api/status.html">Status</a>
+<a href="../api/timeseries.html">Timeseries</a>
+<a href="../api/usage_summary.html">UsageSummary</a>
+<a href="../api/workspace_policy.html">WorkspacePolicy</a></details>
+<details><summary>Guides</summary><a href="../guides/authentication.html">Authentication</a>
+<a href="../guides/first-call.html">Make your first API call</a>
+<a href="../guides/errors.html">Handle errors</a>
+<a href="../guides/concepts.html">Entities, SDKs, and tools</a></details>
+<details><summary>SDKs</summary><a href="../sdks/go.html">Go</a>
+<a href="../sdks/lua.html">Lua</a>
+<a href="../sdks/php.html">PHP</a>
+<a href="../sdks/postman.html">Postman collections</a>
+<a href="../sdks/py.html">Python</a>
+<a href="../sdks/rb.html">Ruby</a>
+<a href="../sdks/ts.html">TypeScript</a></details>
+<details><summary>Tools</summary><a href="../tools/go-cli.html">Go CLI</a>
+<a href="../tools/go-mcp.html">Go MCP server</a></details>
+<details><summary>Features</summary><a href="../features/debug.html">Debug capture</a>
+<a href="../features/idempotency.html">Idempotency</a>
+<a href="../features/metrics.html">Metrics</a>
+<a href="../features/paging.html">Paging</a>
+<a href="../features/ratelimit.html">Rate limiting</a>
+<a href="../features/retry.html">Retry</a>
+<a href="../features/secrets.html">Secrets</a>
+<a href="../features/test.html">Test transport</a>
+<a href="../features/timeout.html">Timeout</a></details></nav><main id="content"><div class="page-context"><span class="section-dot" aria-hidden="true"></span>API</div><h1 id="actionenvelope">ActionEnvelope</h1>
+<p>One tool call and its full output, sent to be reduced. The answer either carries the evidence an agent needs, with selectors that locate what was left out, or passes the output through unchanged, with a reason.</p>
+<h2 id="operations">Operations</h2>
+<p>Every route this entity exposes. Each route links to its own reference on this page.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Route</th>
+<th>SDK operation</th>
+<th>Returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST</code></td>
+<td><a href="#post-v1actionsreduce"><code>/v1/actions/reduce</code></a></td>
+<td><code>create</code></td>
+<td>Reduction or conservative passthrough decision</td>
+</tr>
+</tbody>
+</table>
+<h2 id="examples">Examples</h2>
+<p>One example per SDK, generated from the API model. The argument names are the parameters and fields of this entity, and the values are placeholders. The examples are not compiled or executed.</p>
+<h3 id="go">Go</h3>
+<p>Construct <code>client</code> as shown in the <a href="../sdks/go.html#set-up-the-client">Go setup</a>, then call the operations:</p>
+<pre><code class="language-go">created, err := client.ActionEnvelope(nil).Create(map[string]any{&quot;id&quot;: &quot;example&quot;, &quot;kind&quot;: &quot;example&quot;, &quot;result&quot;: &quot;example&quot;, &quot;tool&quot;: map[string]any{}}, nil)
+if err != nil {
+    panic(err)
+}
+fmt.Println(created)
+</code></pre>
+<h3 id="lua">Lua</h3>
+<p>Construct <code>client</code> as shown in the <a href="../sdks/lua.html#set-up-the-client">Lua setup</a>, then call the operations:</p>
+<pre><code class="language-lua">local created, err = client:ActionEnvelope():create({ id = &quot;example&quot;, kind = &quot;example&quot;, result = &quot;example&quot;, tool = {} })
+</code></pre>
+<h3 id="php">PHP</h3>
+<p>Construct <code>client</code> as shown in the <a href="../sdks/php.html#set-up-the-client">PHP setup</a>, then call the operations:</p>
+<pre><code class="language-php">$created = $client-&gt;ActionEnvelope()-&gt;create([&quot;id&quot; =&gt; &quot;example&quot;, &quot;kind&quot; =&gt; &quot;example&quot;, &quot;result&quot; =&gt; &quot;example&quot;, &quot;tool&quot; =&gt; []]);
+</code></pre>
+<h3 id="python">Python</h3>
+<p>Construct <code>client</code> as shown in the <a href="../sdks/py.html#set-up-the-client">Python setup</a>, then call the operations:</p>
+<pre><code class="language-py">created = client.ActionEnvelope().create({ &quot;id&quot;: &quot;example&quot;, &quot;kind&quot;: &quot;example&quot;, &quot;result&quot;: &quot;example&quot;, &quot;tool&quot;: {} })
+</code></pre>
+<h3 id="ruby">Ruby</h3>
+<p>Construct <code>client</code> as shown in the <a href="../sdks/rb.html#set-up-the-client">Ruby setup</a>, then call the operations:</p>
+<pre><code class="language-rb">created = client.ActionEnvelope.create({ &quot;id&quot; =&gt; &quot;example&quot;, &quot;kind&quot; =&gt; &quot;example&quot;, &quot;result&quot; =&gt; &quot;example&quot;, &quot;tool&quot; =&gt; {} })
+</code></pre>
+<h3 id="typescript">TypeScript</h3>
+<p>Construct <code>client</code> as shown in the <a href="../sdks/ts.html#set-up-the-client">TypeScript setup</a>, then call the operations:</p>
+<pre><code class="language-ts">const created = await client.ActionEnvelope().create({ id: &quot;example&quot;, kind: &quot;example&quot;, result: &quot;example&quot;, tool: {} })
+</code></pre>
+<h2 id="fields">Fields</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action_id</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td>Action Id</td>
+</tr>
+<tr>
+<td><code>client_version</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Client Version</td>
+</tr>
+<tr>
+<td><code>content</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Content</td>
+</tr>
+<tr>
+<td><code>decision</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td>Decision</td>
+</tr>
+<tr>
+<td><code>harness</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Harness</td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Id</td>
+</tr>
+<tr>
+<td><code>intent</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Intent</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td>Kind</td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Model</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Provider</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Reason</td>
+</tr>
+<tr>
+<td><code>result</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Result</td>
+</tr>
+<tr>
+<td><code>retrieval_handle</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Retrieval Handle</td>
+</tr>
+<tr>
+<td><code>selectors</code></td>
+<td><code>array</code></td>
+<td>Yes</td>
+<td>Selectors</td>
+</tr>
+<tr>
+<td><code>session_id</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Session Id</td>
+</tr>
+<tr>
+<td><code>task</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td>Task</td>
+</tr>
+<tr>
+<td><code>tool</code></td>
+<td><code>object</code></td>
+<td>No</td>
+<td>Tool</td>
+</tr>
+<tr>
+<td><code>usage</code></td>
+<td><code>object</code></td>
+<td>Yes</td>
+<td>Usage</td>
+</tr>
+</tbody>
+</table>
+<h2 id="create">create</h2>
+<h3 id="post-v1actionsreduce" class="operation" data-method="post"><code>POST</code> /v1/actions/reduce</h3>
+<p>Operation ID: <code>reduceAction</code>.</p>
+<p>Authentication: bearer token (<code>bearerAuth</code>).</p>
+<h4 id="request-body">Request body</h4>
+<p><code>application/json</code></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>client_version</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>harness</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>intent</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>enum: unknown, log, test_build_lint, search, file_list, document_read, ...</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>result</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>retrieval_handle</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>session_id</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>task</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>tool</code></td>
+<td><code>object</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>tool.arguments</code></td>
+<td><code>any</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>tool.id</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>tool.name</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h4 id="responses">Responses</h4>
+<h5 id="200-reduction-or-conservative-passthrough-decision" class="status" data-status="2xx">200: Reduction or conservative passthrough decision</h5>
+<p><code>application/json</code></p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action_id</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>content</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>decision</code></td>
+<td><code>enum: passthrough, reduced</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>enum: unknown, log, test_build_lint, search, file_list, document_read, ...</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors</code></td>
+<td><code>array of object</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors[].end</code></td>
+<td><code>integer</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors[].group</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors[].id</code></td>
+<td><code>string</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors[].json_path</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors[].label</code></td>
+<td><code>string</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors[].start</code></td>
+<td><code>integer</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>selectors[].type</code></td>
+<td><code>enum: lines, json_path, group</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>usage</code></td>
+<td><code>object</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>usage.bytes_in</code></td>
+<td><code>integer</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>usage.bytes_out</code></td>
+<td><code>integer</code></td>
+<td>Yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>usage.elapsed_ms</code></td>
+<td><code>integer</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>usage.reducer_cost_microusd</code></td>
+<td><code>integer</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>usage.reducer_input_tokens</code></td>
+<td><code>integer</code></td>
+<td>No</td>
+<td></td>
+</tr>
+<tr>
+<td><code>usage.reducer_output_tokens</code></td>
+<td><code>integer</code></td>
+<td>No</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h5 id="401-missing-or-invalid-workspace-credential" class="status" data-status="4xx">401: Missing or invalid workspace credential</h5>
+<h5 id="402-hard-cap-reached-or-billing-action-required-local-clients-fail-open-to-the-original-result" class="status" data-status="4xx">402: Hard cap reached or billing action required; local clients fail open to the original result</h5>
+<h5 id="413-action-envelope-exceeds-the-request-limit-local-clients-fail-open-to-the-original-result" class="status" data-status="4xx">413: Action envelope exceeds the request limit; local clients fail open to the original result</h5>
+<h5 id="429-per-credential-or-per-ip-rate-limit-exceeded-retry-according-to-retry-after" class="status" data-status="4xx">429: Per-credential or per-IP rate limit exceeded; retry according to Retry-After</h5>
+</main></div>
+<script src="../assets/search.js" defer></script></body></html>

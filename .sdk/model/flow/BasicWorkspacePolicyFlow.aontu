@@ -1,0 +1,47 @@
+# BasicWorkspacePolicyFlow
+
+main: kit: flow: BasicWorkspacePolicyFlow:
+{
+  entity: "workspace_policy",
+  kind: "basic",
+  name: "BasicWorkspacePolicyFlow",
+  step: [
+    {
+      i: {
+        ref: "workspace_policy_ref01",
+        srcdatavar: "workspace_policy_ref01_data",
+        suffix: "_up0",
+        textfield: "mode"
+      }
+
+      o: "update",
+      s: [
+        {
+          apply: "TextFieldMark",
+          def: {
+            mark: "Mark01-workspace_policy_ref01"
+          }
+        }
+      ]
+    }
+
+    {
+      i: {
+        ref: "workspace_policy_ref01",
+        srcdatavar: "workspace_policy_ref01_data",
+        suffix: "_dt0"
+      }
+
+      o: "load",
+      v: [
+        {
+          apply: "TextFieldMark",
+          def: {
+            mark: "Mark01-workspace_policy_ref01"
+          }
+        }
+      ]
+    }
+  ],
+  "key$": "BasicWorkspacePolicyFlow"
+}

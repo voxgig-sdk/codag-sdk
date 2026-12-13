@@ -1,0 +1,11 @@
+$kind: http-request
+id: "87d9e51b-252d-5103-9c07-1bd4ef589df3"
+description: |-
+  The `load` operation of **usage_summary**.
+
+  SDK: `client.UsageSummary().load()`
+url: "{{base}}/v1/usage/summary"
+method: GET
+headers:
+  Accept: application/json
+order: 1000

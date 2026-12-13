@@ -1,0 +1,4 @@
+$kind: collection
+id: "20b54d8d-9ddf-5927-9c2e-3298a103a1ff"
+description: "The `BasicHealthFlow` flow of **health**."
+order: 3000

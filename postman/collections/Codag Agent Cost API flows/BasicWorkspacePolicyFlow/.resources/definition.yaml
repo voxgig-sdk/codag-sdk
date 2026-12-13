@@ -1,0 +1,4 @@
+$kind: collection
+id: "2a7b96d0-da9e-53d3-a23c-71c83b53a446"
+description: "The `BasicWorkspacePolicyFlow` flow of **workspace_policy**."
+order: 11000

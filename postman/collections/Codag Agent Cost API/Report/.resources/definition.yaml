@@ -1,0 +1,10 @@
+$kind: collection
+id: "2fc54db1-856a-5769-91ae-c32ea7e19de3"
+description: |-
+  The savings report for the workspace's trial.
+
+  The **report** entity. Its requests address one record by `{{report_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+order: 7000

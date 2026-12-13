@@ -1,0 +1,27 @@
+{
+  "existing": {
+    "report": {
+      "REPORT00": {
+        "id": "REPORT00"
+      },
+      "REPORT01": {
+        "id": "REPORT01"
+      },
+      "REPORT02": {
+        "id": "REPORT02"
+      }
+    }
+  },
+  "new": {
+    "report": {
+      "report_ref01": {}
+    }
+  },
+  "requests": {
+    "GET /v1/trials/report": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

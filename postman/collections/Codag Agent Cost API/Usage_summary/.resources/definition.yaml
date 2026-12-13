@@ -1,0 +1,21 @@
+$kind: collection
+id: ca1b78cc-88e5-5dd2-af56-ddebefb23b89
+description: |-
+  Usage and estimated savings for the current billing period: bytes against the plan, tokens observed and avoided, estimated spend and savings, by action kind.
+
+  The **usage_summary** entity. Its requests address one record by `{{usage_summary_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+  | `avoided_tokens` | integer | yes |  |
+  | `by_action` | object | yes |  |
+  | `bytes_included` | integer | yes |  |
+  | `bytes_used` | integer | yes |  |
+  | `equivalent_savings_microusd` | object | yes |  |
+  | `estimated_provider_spend_microusd` | integer | yes |  |
+  | `estimated_saved_microusd` | integer | yes |  |
+  | `observed_tokens` | integer | yes |  |
+  | `period_end` | string | yes |  |
+  | `period_start` | string | yes |  |
+  | `plan_tier` | string | yes |  |
+order: 10000

@@ -1,0 +1,10 @@
+$kind: collection
+id: "3ccdaf06-255e-501c-897b-cc496b1ffae2"
+description: |-
+  Whether the API is up. Needs no key.
+
+  The **health** entity. Its requests address one record by `{{health_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+order: 3000

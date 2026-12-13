@@ -1,0 +1,11 @@
+$kind: http-request
+id: b86cf148-853a-5113-9844-b7a302310791
+description: |-
+  The `load` operation of **health**.
+
+  SDK: `client.Health().load()`
+url: "{{base}}/health"
+method: GET
+headers:
+  Accept: application/json
+order: 1000

@@ -1,0 +1,72 @@
+{
+  "existing": {
+    "usage_summary": {
+      "USAGE_SUMMARY00": {
+        "avoided_tokens": 110,
+        "by_action": {},
+        "bytes_included": 112,
+        "bytes_used": 113,
+        "equivalent_savings_microusd": {},
+        "estimated_provider_spend_microusd": 115,
+        "estimated_saved_microusd": 116,
+        "observed_tokens": 117,
+        "period_end": "s76",
+        "period_start": "s77",
+        "plan_tier": "s78",
+        "id": "USAGE_SUMMARY00"
+      },
+      "USAGE_SUMMARY01": {
+        "avoided_tokens": 220,
+        "by_action": {},
+        "bytes_included": 222,
+        "bytes_used": 223,
+        "equivalent_savings_microusd": {},
+        "estimated_provider_spend_microusd": 225,
+        "estimated_saved_microusd": 226,
+        "observed_tokens": 227,
+        "period_end": "se4",
+        "period_start": "se5",
+        "plan_tier": "se6",
+        "id": "USAGE_SUMMARY01"
+      },
+      "USAGE_SUMMARY02": {
+        "avoided_tokens": 330,
+        "by_action": {},
+        "bytes_included": 332,
+        "bytes_used": 333,
+        "equivalent_savings_microusd": {},
+        "estimated_provider_spend_microusd": 335,
+        "estimated_saved_microusd": 336,
+        "observed_tokens": 337,
+        "period_end": "s152",
+        "period_start": "s153",
+        "plan_tier": "s154",
+        "id": "USAGE_SUMMARY02"
+      }
+    }
+  },
+  "new": {
+    "usage_summary": {
+      "usage_summary_ref01": {
+        "avoided_tokens": 440,
+        "by_action": {},
+        "bytes_included": 442,
+        "bytes_used": 443,
+        "equivalent_savings_microusd": {},
+        "estimated_provider_spend_microusd": 445,
+        "estimated_saved_microusd": 446,
+        "observed_tokens": 447,
+        "period_end": "s1c0",
+        "period_start": "s1c1",
+        "plan_tier": "s1c2"
+      }
+    }
+  },
+  "requests": {
+    "GET /v1/usage/summary": {
+      "provenance": "operation-contract",
+      "version": 2,
+      "source": "openapi3"
+    }
+  }
+}

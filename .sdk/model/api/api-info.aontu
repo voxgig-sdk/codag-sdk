@@ -1,0 +1,40 @@
+# API Information
+
+
+main: {
+  kit: {
+    info: {
+      credential: {
+        none: 1
+        optional: 0
+        required: 11
+        unspecified: 0
+      }
+      description: "Action-aware reduction, contentless accounting, savings, pricing, policy, and service status. Transient action content is never retained."
+      requirement: [
+        [
+          "bearerAuth"
+        ]
+      ]
+      scheme: {
+        bearerAuth: {
+          http: "bearer"
+          in: "header"
+          name: "Authorization"
+          prefix: "Bearer"
+          type: "http"
+        }
+      }
+      servers: [
+        {
+          url: "https://api.codag.ai"
+        }
+      ]
+      summary: "Action-aware reduction, contentless accounting, savings, pricing, policy, and service status."
+      title: "Codag Agent Cost API"
+      version: "0.2.0"
+      website: "https://codag.ai"
+    }
+  }
+}
+

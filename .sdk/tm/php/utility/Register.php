@@ -1,0 +1,76 @@
+<?php
+declare(strict_types=1);
+
+// Codag SDK utility registration
+
+require_once __DIR__ . '/../core/UtilityType.php';
+require_once __DIR__ . '/Clean.php';
+require_once __DIR__ . '/Done.php';
+require_once __DIR__ . '/MakeError.php';
+require_once __DIR__ . '/FeatureAdd.php';
+require_once __DIR__ . '/FeatureHook.php';
+require_once __DIR__ . '/FeatureInit.php';
+require_once __DIR__ . '/Fetcher.php';
+require_once __DIR__ . '/MakeFetchDef.php';
+require_once __DIR__ . '/MakeContext.php';
+require_once __DIR__ . '/MakeOptions.php';
+require_once __DIR__ . '/MakeRequest.php';
+require_once __DIR__ . '/MakeResponse.php';
+require_once __DIR__ . '/MakeResult.php';
+require_once __DIR__ . '/MakePoint.php';
+require_once __DIR__ . '/MakeSpec.php';
+require_once __DIR__ . '/MakeUrl.php';
+require_once __DIR__ . '/Param.php';
+require_once __DIR__ . '/PrepareAuth.php';
+require_once __DIR__ . '/PrepareBody.php';
+require_once __DIR__ . '/Graphql.php';
+require_once __DIR__ . '/PrepareHeaders.php';
+require_once __DIR__ . '/PrepareMethod.php';
+require_once __DIR__ . '/PrepareParams.php';
+require_once __DIR__ . '/PreparePath.php';
+require_once __DIR__ . '/PrepareQuery.php';
+require_once __DIR__ . '/ResultBasic.php';
+require_once __DIR__ . '/ResultBody.php';
+require_once __DIR__ . '/ResultHeaders.php';
+require_once __DIR__ . '/TransformRequest.php';
+require_once __DIR__ . '/TransformResponse.php';
+require_once __DIR__ . '/codec/Index.php';
+
+CodagUtility::setRegistrar(function (CodagUtility $u): void {
+    $u->clean = [CodagClean::class, 'call'];
+    $u->clean_add = [CodagClean::class, 'add'];
+    $u->clean_secret = [CodagClean::class, 'secret'];
+    $u->clean_explain = [CodagDone::class, 'clean_explain'];
+    $u->done = [CodagDone::class, 'call'];
+    $u->make_error = [CodagMakeError::class, 'call'];
+    $u->feature_add = [CodagFeatureAdd::class, 'call'];
+    $u->feature_hook = [CodagFeatureHook::class, 'call'];
+    $u->feature_init = [CodagFeatureInit::class, 'call'];
+    $u->fetcher = [CodagFetcher::class, 'call'];
+    $u->make_fetch_def = [CodagMakeFetchDef::class, 'call'];
+    $u->make_context = [CodagMakeContext::class, 'call'];
+    $u->make_options = [CodagMakeOptions::class, 'call'];
+    $u->make_request = [CodagMakeRequest::class, 'call'];
+    $u->make_response = [CodagMakeResponse::class, 'call'];
+    $u->make_result = [CodagMakeResult::class, 'call'];
+    $u->make_point = [CodagMakePoint::class, 'call'];
+    $u->make_spec = [CodagMakeSpec::class, 'call'];
+    $u->make_url = [CodagMakeUrl::class, 'call'];
+    $u->param = [CodagParam::class, 'call'];
+    $u->prepare_auth = [CodagPrepareAuth::class, 'call'];
+    $u->prepare_body = [CodagPrepareBody::class, 'call'];
+    $u->prepare_headers = [CodagPrepareHeaders::class, 'call'];
+    $u->prepare_method = [CodagPrepareMethod::class, 'call'];
+    $u->prepare_params = [CodagPrepareParams::class, 'call'];
+    $u->prepare_path = [CodagPreparePath::class, 'call'];
+    $u->prepare_query = [CodagPrepareQuery::class, 'call'];
+    $u->graphql_body = [CodagGraphql::class, 'body'];
+    $u->graphql_errors = [CodagGraphql::class, 'errors'];
+    $u->result_basic = [CodagResultBasic::class, 'call'];
+    $u->result_body = [CodagResultBody::class, 'call'];
+    $u->result_headers = [CodagResultHeaders::class, 'call'];
+    $u->transform_request = [CodagTransformRequest::class, 'call'];
+    $u->transform_response = [CodagTransformResponse::class, 'call'];
+    $u->codec = CodagCodec::all();
+    $u->multipart_boundary = $u->codec['multipart_boundary'] ?? null;
+});

@@ -1,0 +1,147 @@
+{
+  "files": [
+    "SUMMARY.md",
+    "docs/api/action_envelope.html",
+    "docs/api/breakdown.html",
+    "docs/api/health.html",
+    "docs/api/index.html",
+    "docs/api/metrics_batch.html",
+    "docs/api/model_price.html",
+    "docs/api/reliability.html",
+    "docs/api/report.html",
+    "docs/api/status.html",
+    "docs/api/timeseries.html",
+    "docs/api/usage_summary.html",
+    "docs/api/workspace_policy.html",
+    "docs/features/debug.html",
+    "docs/features/idempotency.html",
+    "docs/features/metrics.html",
+    "docs/features/paging.html",
+    "docs/features/ratelimit.html",
+    "docs/features/retry.html",
+    "docs/features/secrets.html",
+    "docs/features/test.html",
+    "docs/features/timeout.html",
+    "docs/guides/authentication.html",
+    "docs/guides/concepts.html",
+    "docs/guides/errors.html",
+    "docs/guides/first-call.html",
+    "docs/index.html",
+    "docs/sdks/go.html",
+    "docs/sdks/lua.html",
+    "docs/sdks/php.html",
+    "docs/sdks/postman.html",
+    "docs/sdks/py.html",
+    "docs/sdks/rb.html",
+    "docs/sdks/ts.html",
+    "docs/tools/go-cli.html",
+    "docs/tools/go-mcp.html"
+  ],
+  "config": ".sdk/doc/qa/vale.ini",
+  "routes": {},
+  "identifiers": [
+    "ActionEnvelope",
+    "Breakdown",
+    "Health",
+    "MetricsBatch",
+    "ModelPrice",
+    "Reliability",
+    "Report",
+    "Status",
+    "Timeseries",
+    "UsageSummary",
+    "WorkspacePolicy"
+  ],
+  "quoted": {
+    "SUMMARY.md": [
+      "Accepted event count",
+      "Attributed contentless aggregates",
+      "Attributed public model-price catalog",
+      "Codag cuts what coding agents spend on large tool results: its CLI attaches to Claude Code and Codex and has them read the evidence in a log or a test run instead of all of it. This SDK covers Codag&#39;s hosted API, the one its CLI speaks: reduce one tool result, record contentless metrics, and read usage and estimated savings, reliability, the trial report, model prices, the workspace policy and the service status.",
+      "Contentless accounting events for actions, up to a thousand at a time: sizes, decisions, token counts and timings, never the content.",
+      "Contentless usage and reliability time series",
+      "Current billing-period savings summary",
+      "Effective workspace policy",
+      "How reductions ran over a window of days, failures that fell back to the original output included.",
+      "How the workspace uses Codag: the mode, the action kinds it reduces, the metrics it requires and the client version it pins. Read it, or replace it.",
+      "Liveness",
+      "One tool call and its full output, sent to be reduced. The answer either carries the evidence an agent needs, with selectors that locate what was left out, or passes the output through unchanged, with a reason.",
+      "Reducer and optimization release status",
+      "Reduction and fail-open reliability",
+      "Reduction or conservative passthrough decision",
+      "The public model prices Codag&#39;s dollar estimates use, per provider and model pattern, in dollars per million tokens.",
+      "The release status of Codag&#39;s reducer and its optimizations.",
+      "The savings report for the workspace&#39;s trial.",
+      "Trial savings report and explicit upgrade choices",
+      "Usage and estimated savings for the current billing period: bytes against the plan, tokens observed and avoided, estimated spend and savings, by action kind.",
+      "Usage and estimated savings over a window of days, grouped by action kind, provider, model, harness or member.",
+      "Usage and reliability as a series over time, for a window of days.",
+      "Whether the API is up. Needs no key."
+    ],
+    "docs/api/action_envelope.html": [
+      "Action envelope exceeds the request limit; local clients fail open to the original result",
+      "Hard cap reached or billing action required; local clients fail open to the original result",
+      "Missing or invalid workspace credential",
+      "One tool call and its full output, sent to be reduced. The answer either carries the evidence an agent needs, with selectors that locate what was left out, or passes the output through unchanged, with a reason.",
+      "Per-credential or per-IP rate limit exceeded; retry according to Retry-After",
+      "Reduction or conservative passthrough decision"
+    ],
+    "docs/api/breakdown.html": [
+      "Attributed contentless aggregates",
+      "Missing or invalid workspace credential",
+      "Usage and estimated savings over a window of days, grouped by action kind, provider, model, harness or member."
+    ],
+    "docs/api/health.html": [
+      "Liveness",
+      "Whether the API is up. Needs no key."
+    ],
+    "docs/api/index.html": [
+      "Codag cuts what coding agents spend on large tool results: its CLI attaches to Claude Code and Codex and has them read the evidence in a log or a test run instead of all of it. This SDK covers Codag&#39;s hosted API, the one its CLI speaks: reduce one tool result, record contentless metrics, and read usage and estimated savings, reliability, the trial report, model prices, the workspace policy and the service status."
+    ],
+    "docs/api/metrics_batch.html": [
+      "Accepted event count",
+      "Contentless accounting events for actions, up to a thousand at a time: sizes, decisions, token counts and timings, never the content.",
+      "Missing or invalid workspace credential",
+      "Per-credential or per-IP rate limit exceeded; retry according to Retry-After"
+    ],
+    "docs/api/model_price.html": [
+      "Attributed public model-price catalog",
+      "Missing or invalid workspace credential",
+      "The public model prices Codag&#39;s dollar estimates use, per provider and model pattern, in dollars per million tokens."
+    ],
+    "docs/api/reliability.html": [
+      "How reductions ran over a window of days, failures that fell back to the original output included.",
+      "Missing or invalid workspace credential",
+      "Reduction and fail-open reliability"
+    ],
+    "docs/api/report.html": [
+      "Missing or invalid workspace credential",
+      "The savings report for the workspace&#39;s trial.",
+      "Trial savings report and explicit upgrade choices"
+    ],
+    "docs/api/status.html": [
+      "Missing or invalid workspace credential",
+      "Reducer and optimization release status",
+      "The release status of Codag&#39;s reducer and its optimizations."
+    ],
+    "docs/api/timeseries.html": [
+      "Contentless usage and reliability time series",
+      "Missing or invalid workspace credential",
+      "Usage and reliability as a series over time, for a window of days."
+    ],
+    "docs/api/usage_summary.html": [
+      "Current billing-period savings summary",
+      "Missing or invalid workspace credential",
+      "Usage and estimated savings for the current billing period: bytes against the plan, tokens observed and avoided, estimated spend and savings, by action kind."
+    ],
+    "docs/api/workspace_policy.html": [
+      "Effective workspace policy",
+      "How the workspace uses Codag: the mode, the action kinds it reduces, the metrics it requires and the client version it pins. Read it, or replace it.",
+      "Missing or invalid workspace credential",
+      "Plan does not permit requested policy"
+    ],
+    "docs/index.html": [
+      "Codag cuts what coding agents spend on large tool results: its CLI attaches to Claude Code and Codex and has them read the evidence in a log or a test run instead of all of it. This SDK covers Codag&#39;s hosted API, the one its CLI speaks: reduce one tool result, record contentless metrics, and read usage and estimated savings, reliability, the trial report, model prices, the workspace policy and the service status."
+    ]
+  }
+}

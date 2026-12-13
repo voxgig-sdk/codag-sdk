@@ -1,0 +1,10 @@
+$kind: collection
+id: "1b6fac01-a3ef-5431-9b2b-405822a91007"
+description: |-
+  The release status of Codag's reducer and its optimizations.
+
+  The **status** entity. Its requests address one record by `{{status_id}}`, which a list or a create remembers.
+
+  | field | type | required | |
+  |---|---|---|---|
+order: 8000

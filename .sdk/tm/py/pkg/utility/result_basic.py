@@ -1,0 +1,55 @@
+# Codag SDK utility: result_basic
+
+from __future__ import annotations
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from projectname_sdk.core.context import CodagContext
+    from projectname_sdk.core.result import CodagResult
+
+
+def result_basic_util(ctx: CodagContext) -> CodagResult | None:
+    response = ctx.response
+    result = ctx.result
+
+    if result is not None and response is not None:
+        result.status = response.status
+        result.status_text = response.status_text
+
+        if result.status >= 400:
+            msg = ("request: " + str(result.status) + ": " + result.status_text +
+                   _credential_hint(ctx, result.status))
+            if result.err is not None:
+                prevmsg = ""
+                if hasattr(result.err, "msg") and result.err.msg is not None:
+                    prevmsg = result.err.msg
+                else:
+                    prevmsg = str(result.err)
+                result.err = ctx.make_error("request_status", prevmsg + ": " + msg)
+            else:
+                result.err = ctx.make_error("request_status", msg)
+        elif response.err is not None:
+            result.err = response.err
+
+    return result
+
+
+# A 401 or 403 to a request the auth step marked as sent without a
+# credential names the options the scheme takes that the client has not set,
+# or says auth is switched off. No mark, no hint.
+def _credential_hint(ctx: CodagContext, status: int) -> str:
+    out = getattr(ctx, "out", None)
+    mark = out.get("credential") if isinstance(out, dict) else None
+    mark = mark if isinstance(mark, dict) else {}
+    needs = mark.get("needs")
+    needs = needs if isinstance(needs, list) else []
+    unset = mark.get("unset")
+    unset = unset if isinstance(unset, list) else []
+    if status not in (401, 403) or mark.get("sent") is not False or 0 == len(needs):
+        return ""
+    if mark.get("off") is True:
+        return ": auth is switched off for this client"
+    if 0 == len(unset):
+        return ""
+    return ": the " + " and ".join(str(n) for n in unset) + (
+        " options are" if 1 < len(unset) else " option is") + " not set"

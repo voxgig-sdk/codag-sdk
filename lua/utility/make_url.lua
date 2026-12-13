@@ -1,0 +1,161 @@
+-- Codag SDK utility: make_url
+
+local vs = require("utility.struct.struct")
+
+
+local QUERY_DELIMITER = {
+  spaceDelimited = "%20", pipeDelimited = "%7C", tabDelimited = "%09",
+}
+
+
+local function esc(val)
+  return vs.escurl(type(val) == "string" and val or tostring(val))
+end
+
+
+-- A query value as its parameter's style and explode send it, where OpenAPI's
+-- default is form and exploded. An empty list or map sends nothing.
+local function query_pairs(ctx, key, val)
+  if type(val) ~= "table" then
+    return { esc(key) .. "=" .. esc(val) }
+  end
+  local islist = vs.islist(val)
+  local ql = ctx.point ~= nil and vs.getpath(ctx.point, "args.query") or nil
+  local arg = nil
+  for _, field in ipairs({ "orig", "name" }) do
+    for _, qd in ipairs(type(ql) == "table" and ql or {}) do
+      if arg == nil and key == vs.getprop(qd, field) then
+        arg = qd
+      end
+    end
+  end
+  local style = arg ~= nil and vs.getprop(arg, "style") or nil
+  style = type(style) == "string" and style or "form"
+  local explode = nil
+  if arg ~= nil then
+    explode = vs.getprop(arg, "explode")
+  end
+  if type(explode) ~= "boolean" then
+    explode = "form" == style
+  end
+  local pairs_, parts = {}, {}
+  for _, item in ipairs(vs.items(val)) do
+    local k, v = item[1], item[2]
+    if not islist and "deepObject" == style then
+      table.insert(pairs_, esc(key .. "[" .. k .. "]") .. "=" .. esc(v))
+    elseif explode then
+      table.insert(pairs_, esc(islist and key or k) .. "=" .. esc(v))
+    elseif islist then
+      table.insert(parts, esc(v))
+    else
+      table.insert(parts, esc(k))
+      table.insert(parts, esc(v))
+    end
+  end
+  if 0 < #parts then
+    table.insert(pairs_, esc(key) .. "=" .. table.concat(parts, QUERY_DELIMITER[style] or ","))
+  end
+  return pairs_
+end
+
+---@param ctx CodagContext
+---@return string
+---@return CodagError?
+local function make_url_util(ctx)
+  local spec = ctx.spec
+  local result = ctx.result
+
+  if spec == nil then
+    return "", ctx:make_error("url_no_spec",
+      "Expected context spec property to be defined.")
+  end
+  if result == nil then
+    return "", ctx:make_error("url_no_result",
+      "Expected context result property to be defined.")
+  end
+
+  local url = vs.join({ spec.base, spec.prefix, spec.path, spec.suffix }, "/", true)
+  local resmatch = {}
+
+  -- Sent with the request, never recorded as the entity's match.
+  local authquery = {}
+  for _, name in ipairs(spec.authquery or {}) do
+    authquery[name] = true
+  end
+
+  -- A route ending in a slash keeps it, as defined or as passed to direct(), for
+  -- Django, and a host with no path takes /, or luasocket reads a query as the host.
+  local orig = ctx.point ~= nil and vs.getprop(ctx.point, "orig") or nil
+  local slashed = (type(orig) == "string" and orig:sub(-1) == "/")
+    or (type(spec.path) == "string" and spec.path:sub(-1) == "/")
+  if slashed and (spec.suffix == nil or spec.suffix == "") and url:sub(-1) ~= "/" then
+    url = url .. "/"
+  end
+  local authority = url:find("://", 1, true)
+  if authority ~= nil and 1 < authority and not url:find("[/?#]", authority + 3) then
+    url = url .. "/"
+  end
+
+  local param_items = vs.items(spec.params)
+  if param_items ~= nil then
+    for _, item in ipairs(param_items) do
+      local key = item[1]
+      local val = item[2]
+      if val ~= nil and type(key) == "string" then
+        local placeholder = "{" .. key .. "}"
+        local val_str = type(val) == "string" and val or tostring(val)
+        -- A whole . or .. is a dot segment, which moves the request to another route.
+        if val_str == "." or val_str == ".." then
+          return "", ctx:make_error("url_param_invalid",
+            "URL path parameter " .. key .. " cannot be \"" .. val_str .. "\".")
+        end
+        local encoded = vs.escurl(val_str)
+        -- Plain string replacement (not pattern-based)
+        local i, j = url:find(placeholder, 1, true)
+        while i do
+          url = url:sub(1, i - 1) .. encoded .. url:sub(j + 1)
+          i, j = url:find(placeholder, i + #encoded, true)
+        end
+        resmatch[key] = val
+      end
+    end
+  end
+
+  -- A placeholder left in the route would send the request to the wrong route.
+  -- The base's own placeholders are server variables, resolved with the options.
+  local base = type(spec.base) == "string" and (spec.base:gsub("/+$", "")) or ""
+  local route = url:sub(1, #base) == base and url:sub(#base + 1) or url
+  local unfilled = {}
+  for found in route:gmatch("{[^{}/]+}") do
+    unfilled[#unfilled + 1] = found
+  end
+  if #unfilled > 0 then
+    return "", ctx:make_error("url_param_missing",
+      "URL path has no value for " .. table.concat(unfilled, ", ") .. ".")
+  end
+
+  -- Append query string from spec.query.
+  local qsep = "?"
+  local query_items = vs.items(spec.query)
+  if query_items ~= nil then
+    for _, item in ipairs(query_items) do
+      local key = item[1]
+      local val = item[2]
+      if val ~= nil and type(key) == "string" then
+        for _, pair in ipairs(query_pairs(ctx, key, val)) do
+          url = url .. qsep .. pair
+          qsep = "&"
+        end
+        if not authquery[key] then
+          resmatch[key] = val
+        end
+      end
+    end
+  end
+
+  result.resmatch = resmatch
+
+  return url, nil
+end
+
+return make_url_util

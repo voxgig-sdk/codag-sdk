@@ -1,0 +1,15 @@
+$kind: http-request
+id: "2ed8015c-13fb-5058-a875-0f85f995bbb8"
+description: |-
+  The `load` operation of **timeseries**.
+
+  SDK: `client.Timeseries().load()`
+url: "{{base}}/v1/usage/timeseries"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  - key: days
+    value: "30"
+    disabled: true
+order: 1000

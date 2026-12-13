@@ -1,0 +1,6 @@
+/dist/
+/codag-cli
+/go-cli
+/go.work
+/go.work.sum
+.jostraca/

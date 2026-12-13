@@ -1,0 +1,31 @@
+import { inspect } from 'node:util';
+import { CodagSDK } from './CodagSDK';
+import { Utility } from './utility/Utility';
+import type { Context } from './types';
+declare class CodagEntityBase<D = any, M = Partial<D>> {
+    name: string;
+    name_: string;
+    Name: string;
+    _client: CodagSDK;
+    _utility: Utility;
+    _entopts: any;
+    _data: Partial<D>;
+    _match: M;
+    _entctx: Context;
+    _deleted: boolean;
+    constructor(client: CodagSDK, entarg: any);
+    markDeleted(this: any): void;
+    deleted(this: any): boolean;
+    entopts(): any;
+    client(): CodagSDK;
+    data(this: any, data?: Partial<D>): D;
+    match(this: any, match?: M): M;
+    stream(this: any, action: string, args?: any, callopts?: any): AsyncGenerator<any>;
+    _streamSteps(this: any, ctx: Context): Promise<Error | undefined>;
+    _lateDone(this: any, ctx: Context): Promise<void>;
+    toJSON(): any;
+    toString(): string;
+    [inspect.custom](): string;
+    _unexpected(this: any, ctx: Context, err: any): any;
+}
+export { CodagEntityBase };

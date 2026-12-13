@@ -1,0 +1,121 @@
+# Entity: usage_summary
+
+main: kit: entity: usage_summary: {
+
+  alias: field: {}
+
+  fields: {
+    avoided_tokens: {
+      h: "Avoided Tokens"
+      n: "avoided_tokens"
+      r: true
+      t: "`$INTEGER`"
+    }
+    by_action: {
+      h: "By Action"
+      n: "by_action"
+      r: true
+      t: "`$OBJECT`"
+    }
+    bytes_included: {
+      h: "Bytes Included"
+      n: "bytes_included"
+      r: true
+      t: "`$INTEGER`"
+    }
+    bytes_used: {
+      h: "Bytes Used"
+      n: "bytes_used"
+      r: true
+      t: "`$INTEGER`"
+    }
+    equivalent_savings_microusd: {
+      h: "Equivalent Savings Microusd"
+      n: "equivalent_savings_microusd"
+      r: true
+      t: "`$OBJECT`"
+    }
+    estimated_provider_spend_microusd: {
+      h: "Estimated Provider Spend Microusd"
+      n: "estimated_provider_spend_microusd"
+      r: true
+      t: "`$INTEGER`"
+    }
+    estimated_saved_microusd: {
+      h: "Estimated Saved Microusd"
+      n: "estimated_saved_microusd"
+      r: true
+      t: "`$INTEGER`"
+    }
+    observed_tokens: {
+      h: "Observed Tokens"
+      n: "observed_tokens"
+      r: true
+      t: "`$INTEGER`"
+    }
+    period_end: {
+      fo: "date-time"
+      h: "Period End"
+      n: "period_end"
+      r: true
+      t: "`$STRING`"
+    }
+    period_start: {
+      fo: "date-time"
+      h: "Period Start"
+      n: "period_start"
+      r: true
+      t: "`$STRING`"
+    }
+    plan_tier: {
+      h: "Plan Tier"
+      n: "plan_tier"
+      r: true
+      t: "`$STRING`"
+    }
+  }
+
+  name: "usage_summary"
+  op: {
+    load: {
+      name: "load"
+      points: [
+        {
+          co: {
+            id: "GET /v1/usage/summary"
+            source: "openapi3"
+            version: 2
+          }
+          cr: "required"
+          m: "GET"
+          o: "/v1/usage/summary"
+          rs: {
+            kind: "json"
+            media: "application/json"
+          }
+          s: [
+            {
+              lit: "v1"
+            }
+            {
+              lit: "usage"
+            }
+            {
+              lit: "summary"
+            }
+          ]
+          t: {
+            req: "`reqdata`"
+            res: "`body`"
+          }
+        }
+      ]
+    }
+  }
+
+
+  relations: {
+    area: path("$.main.kit.area.usage")
+  }
+
+}
